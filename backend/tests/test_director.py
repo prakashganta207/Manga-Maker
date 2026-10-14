@@ -168,3 +168,16 @@ def test_image_size_for_aspect():
     assert image_size_for_aspect(832 / 1216, 1008) == (832, 1216)
     w, h = image_size_for_aspect(3.0, 1008)
     assert w % 64 == 0 and h % 64 == 0 and w <= 1536 and h >= 512
+
+
+def test_missing_and_extra_directions_are_repaired_in_code():
+    from app.agents.director import fill_directions
+    page_plan, plan = plan_and_direction(["park"] * 3, ["establishing", "medium", "close-up"])
+    plan.pages[0].panels = plan.pages[0].panels[:2]                    # the model skipped panel 3
+    assert check_director(plan, page_plan)
+    notes = fill_directions(plan, page_plan)
+    assert [p.panel_number for p in plan.pages[0].panels] == [1, 2, 3] and notes
+    assert not check_director(plan, page_plan)
+    plan.pages[0].panels = plan.pages[0].panels * 2                    # too many
+    fill_directions(plan, page_plan)
+    assert len(plan.pages[0].panels) == 3

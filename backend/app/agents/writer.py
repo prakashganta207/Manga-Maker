@@ -208,6 +208,26 @@ def repack_pages(plan: PagePlan, max_pages: int, max_panels: int) -> list[str]:
     return [f"{before} pages -> {len(pages)} (max {max_pages}): panels re-flowed in order"]
 
 
+def fix_references(plan: PagePlan, sheet: BeatSheet) -> list[str]:
+    """After the retries: unknown beat ids take the previous panel's beat, unknown names leave `characters`
+    (an unnamed extra is just drawn from the action text)."""
+    notes = []
+    beat_ids = {b.id for b in sheet.beats}
+    known = {c.name.lower() for c in sheet.characters}
+    previous = min(beat_ids)
+    for page in plan.pages:
+        for panel in page.panels:
+            if panel.beat not in beat_ids:
+                notes.append(f"page {page.page_number} panel {panel.panel_number}: beat {panel.beat} -> {previous}")
+                panel.beat = previous
+            unknown = [n for n in panel.characters if n.lower() not in known]
+            if unknown:
+                notes.append(f"page {page.page_number} panel {panel.panel_number}: dropped unknown {unknown}")
+                panel.characters = [n for n in panel.characters if n.lower() in known]
+            previous = panel.beat
+    return notes
+
+
 def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str],
                         max_pages: int | None = None, max_panels: int = 6) -> list[str]:
     """Small fixes done in code instead of another LLM round-trip. Returns notes."""
@@ -266,8 +286,10 @@ def plan_pages(project: MangaProject, llm, prices=(None, None)) -> AgentStep:
         context={"story": project.story, "beat_sheet": sheet.model_dump(mode="json"),
                  "max_pages": max_pages, "max_panels": max_panels},
         inputs_summary={"beats": len(sheet.beats), "max_pages": max_pages, "max_panels_per_page": max_panels},
-        check=lambda p: check_page_plan(p, sheet, max_pages, max_panels), prices=prices,
+        # Soft: asked again with the problems, then repaired in code (fix_references) rather than failing.
+        soft_check=lambda p: check_page_plan(p, sheet, max_pages, max_panels), prices=prices,
     )
+    step.notes.extend(fix_references(plan, sheet))
     step.notes.extend(normalise_page_plan(plan, sheet, project.renames, max_pages, max_panels))
     project.page_plan = plan
     step.output = plan.model_dump(mode="json")

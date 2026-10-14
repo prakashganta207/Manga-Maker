@@ -16,7 +16,8 @@ import re
 
 from ..pipeline import templates as layouts
 from .runner import AgentStep, run_agent
-from .schemas import CLOSE_SHOTS, SHOT_TYPES, BeatSheet, DirectorPlan, PagePlan, PlannedPanel
+from .schemas import (CLOSE_SHOTS, SHOT_TYPES, BeatSheet, DirectedPage, DirectedPanel, DirectorPlan, PagePlan,
+                      PlannedPanel)
 from .state import MangaProject
 
 PEAK_EMOTIONS = {"shock", "shocked", "fear", "afraid", "terror", "grief", "sad", "sadness", "despair",
@@ -89,7 +90,8 @@ def is_peak(panel: PlannedPanel, sheet: BeatSheet) -> bool:
 
 
 def check_director(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
-    """Structural problems (must be fixed by the model: a shot for every panel)."""
+    """Missing / extra pages or panels. Since Phase 6 a soft check: asked again, then fill_directions()
+    repairs it in code (Qwen3-VL directed 3 of 4 panels three times in a row and failed the job)."""
     problems = []
     if len(plan.pages) != len(page_plan.pages):
         problems.append(f"direct all {len(page_plan.pages)} pages (got {len(plan.pages)})")
@@ -97,6 +99,34 @@ def check_director(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
         if len(directed.panels) != len(planned.panels):
             problems.append(f"page {planned.page_number}: direct every panel ({len(planned.panels)} panels)")
     return problems
+
+
+def fill_directions(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
+    """Give every planned panel exactly one direction: match by panel number (else by position), add a
+    neutral default for anything missing (the shot rules below then adjust it) and drop extras."""
+    notes = []
+    pages = []
+    for index, planned in enumerate(page_plan.pages):
+        directed = plan.pages[index] if index < len(plan.pages) else DirectedPage(
+            page_number=planned.page_number, layout="?", panels=[DirectedPanel(
+                panel_number=1, shot="medium", angle="eye level", composition="default")])
+        by_number = {p.panel_number: p for p in directed.panels}
+        panels = []
+        for position, panel in enumerate(planned.panels):
+            chosen = by_number.get(panel.panel_number) or (
+                directed.panels[position] if position < len(directed.panels) else None)
+            if chosen is None:
+                chosen = DirectedPanel(panel_number=panel.panel_number, shot="medium", angle="eye level",
+                                       composition=panel.action[:200])
+                notes.append(f"page {planned.page_number} panel {panel.panel_number}: not directed -> medium, eye level")
+            panels.append(chosen.model_copy(update={"panel_number": panel.panel_number}))
+        if len(directed.panels) > len(planned.panels):
+            notes.append(f"page {planned.page_number}: dropped {len(directed.panels) - len(planned.panels)} extra direction(s)")
+        pages.append(directed.model_copy(update={"panels": panels, "page_number": planned.page_number}))
+    if len(plan.pages) != len(page_plan.pages):
+        notes.append(f"{len(plan.pages)} directed pages -> {len(page_plan.pages)}")
+    plan.pages = pages
+    return notes
 
 
 def layout_problems(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
@@ -206,9 +236,9 @@ def direct(project: MangaProject, llm, prices=(None, None)) -> AgentStep:
         context={"page_plan": page_plan.model_dump(mode="json"), "beat_sheet": sheet.model_dump(mode="json")},
         inputs_summary={"pages": len(page_plan.pages), "panels": len(page_plan.all_panels()),
                         "templates": len(layouts.TEMPLATES)},
-        check=lambda p: check_director(p, page_plan), soft_check=lambda p: layout_problems(p, page_plan),
-        prices=prices,
+        soft_check=lambda p: check_director(p, page_plan) + layout_problems(p, page_plan), prices=prices,
     )
+    step.notes.extend(fill_directions(plan, page_plan))
     step.notes.extend(fix_layouts(plan, page_plan))
     for i, page in enumerate(plan.pages, start=1):  # align numbering with the page plan
         page.page_number = i
