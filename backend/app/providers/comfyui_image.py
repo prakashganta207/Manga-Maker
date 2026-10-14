@@ -32,19 +32,19 @@ from ..config import Settings
 from .base import ImageProvider, ImageRequest, ProviderError
 
 
-def region_masks(width: int, height: int, folder: Path, overlap: float = 0.16) -> list[Path]:
+def region_masks(width: int, height: int, folder: Path, overlap: float = 0.16, split: float = 0.5) -> list[Path]:
     """Left and right character regions as soft greyscale masks (white = that character's area).
-    The prompt builder puts the first character on the left, the second on the right; the middle
-    band fades from one to the other so the two halves join without a visible seam."""
+    The first character is on the left, the second on the right; `split` is where they meet (from the
+    storyboard rough's figures, else the middle), with a soft band so the halves join without a seam."""
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for side in ("left", "right"):
-        path = folder / f"region_{side}_{width}x{height}.png"
+        path = folder / f"region_{side}_{width}x{height}_{round(split * 1000)}.png"
         if not path.exists():
             row = []
             for x in range(width):
                 t = x / max(1, width - 1)                       # 0 at the left edge, 1 at the right edge
-                left = min(1.0, max(0.0, (0.5 + overlap / 2 - t) / overlap))
+                left = min(1.0, max(0.0, (split + overlap / 2 - t) / overlap))
                 row.append(round(255 * (left if side == "left" else 1 - left)))
             Image.frombytes("L", (width, 1), bytes(row)).resize((width, height)).save(path)
         paths.append(path)
@@ -121,7 +121,8 @@ class ComfyUIImageProvider(ImageProvider):
         if name == "ipadapter_2ref" and len(request.region_prompts) >= 2 and self.settings.regional_ipadapter != "off":
             if self.comfy.capabilities().has_regional:
                 masks = [self._upload(path) for path in region_masks(request.width, request.height,
-                                                                     self.settings.output_dir / "_region_masks")]
+                                                                     self.settings.output_dir / "_region_masks",
+                                                                     split=request.region_split)]
                 # Regions don't compete for the same pixels, so each reference keeps (almost) full weight.
                 workflow = add_regional(workflow, masks=masks, prompts=request.region_prompts[:2],
                                         weight=round(weight * 0.9, 3))

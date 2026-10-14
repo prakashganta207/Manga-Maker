@@ -57,6 +57,27 @@ def setting_key(setting: str) -> str:
     return " ".join(w for w in words if w not in ("a", "an", "the", "of", "in", "on", "at"))
 
 
+_SCENE_WORDS = {"night", "day", "dark", "light", "lights", "below", "above", "near", "behind", "under", "over",
+                "with", "from", "into", "edge", "side", "top", "corner", "background", "foreground", "city"}
+
+
+def _place(setting: str) -> set[str]:
+    """The place a setting names: content words of its first phrase, plurals folded ("rooftops" -> "rooftop")."""
+    first = setting_key(setting.split(",")[0].split(" - ")[0])
+    return {w[:-1] if len(w) > 4 and w.endswith("s") else w for w in first.split() if w not in _SCENE_WORDS}
+
+
+def same_setting(a: str | None, b: str) -> bool:
+    """Real models describe the same place differently in every panel ("rooftop edge, steam rising" /
+    "night market rooftops, drones below"), so exact matching saw a "new setting" in every panel and forced
+    an establishing shot everywhere. Same place = the first phrases share a place word."""
+    if a is None:
+        return False
+    if setting_key(a) == setting_key(b):
+        return True
+    return bool(_place(a) & _place(b))
+
+
 def is_peak(panel: PlannedPanel, sheet: BeatSheet) -> bool:
     beat = sheet.beat(panel.beat)
     if beat is None:
@@ -68,18 +89,41 @@ def is_peak(panel: PlannedPanel, sheet: BeatSheet) -> bool:
 
 
 def check_director(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
+    """Structural problems (must be fixed by the model: a shot for every panel)."""
     problems = []
     if len(plan.pages) != len(page_plan.pages):
         problems.append(f"direct all {len(page_plan.pages)} pages (got {len(plan.pages)})")
+    for directed, planned in zip(plan.pages, page_plan.pages):
+        if len(directed.panels) != len(planned.panels):
+            problems.append(f"page {planned.page_number}: direct every panel ({len(planned.panels)} panels)")
+    return problems
+
+
+def layout_problems(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
+    """Layout choice (a soft check: asked again, then fixed in code by fix_layouts)."""
+    problems = []
     for directed, planned in zip(plan.pages, page_plan.pages):
         if directed.layout not in layouts.BY_ID:
             problems.append(f"page {planned.page_number}: unknown layout '{directed.layout}'")
         elif layouts.get(directed.layout).panel_count != len(planned.panels):
             problems.append(f"page {planned.page_number}: layout '{directed.layout}' has "
                             f"{layouts.get(directed.layout).panel_count} slots but the page has {len(planned.panels)} panels")
-        if len(directed.panels) != len(planned.panels):
-            problems.append(f"page {planned.page_number}: direct every panel ({len(planned.panels)} panels)")
     return problems
+
+
+def fix_layouts(plan: DirectorPlan, page_plan: PagePlan) -> list[str]:
+    """Replace a missing / wrong-sized layout with the template that best fits the page's panel sizes."""
+    from ..pipeline.templates import best_template
+
+    notes = []
+    for directed, planned in zip(plan.pages, page_plan.pages):
+        template = layouts.BY_ID.get(directed.layout)
+        if template is None or template.panel_count != len(planned.panels):
+            choice = best_template([p.size for p in planned.panels])
+            notes.append(f"page {planned.page_number}: layout '{directed.layout}' -> '{choice.id}' "
+                         f"(fits {len(planned.panels)} panels)")
+            directed.layout = choice.id
+    return notes
 
 
 def enforce_rules(plan: DirectorPlan, page_plan: PagePlan, sheet: BeatSheet) -> list[str]:
@@ -94,14 +138,13 @@ def enforce_rules(plan: DirectorPlan, page_plan: PagePlan, sheet: BeatSheet) -> 
     # Rule 1: establishing shot on setting change.
     previous = None
     for i, panel in enumerate(planned):
-        key = setting_key(panel.setting)
-        if key != previous:
+        if not same_setting(previous, panel.setting):
             lock[i] = "establishing"
             if directed[i].shot != "establishing":
                 fixes.append(f"{label(i)}: setting changes to '{panel.setting}' → establishing "
                              f"(was {directed[i].shot})")
                 directed[i].shot = "establishing"
-        previous = key
+        previous = panel.setting
 
     # Rule 2: every emotional peak beat gets at least one close shot.
     peak_beats: dict[int, list[int]] = {}
@@ -163,8 +206,10 @@ def direct(project: MangaProject, llm, prices=(None, None)) -> AgentStep:
         context={"page_plan": page_plan.model_dump(mode="json"), "beat_sheet": sheet.model_dump(mode="json")},
         inputs_summary={"pages": len(page_plan.pages), "panels": len(page_plan.all_panels()),
                         "templates": len(layouts.TEMPLATES)},
-        check=lambda p: check_director(p, page_plan), prices=prices,
+        check=lambda p: check_director(p, page_plan), soft_check=lambda p: layout_problems(p, page_plan),
+        prices=prices,
     )
+    step.notes.extend(fix_layouts(plan, page_plan))
     for i, page in enumerate(plan.pages, start=1):  # align numbering with the page plan
         page.page_number = i
         for j, panel in enumerate(page.panels, start=1):
@@ -182,4 +227,4 @@ def shot_runs_ok(plan: DirectorPlan) -> bool:
     return not any(shots[i] == shots[i - 1] == shots[i - 2] for i in range(2, len(shots)))
 
 
-__all__ = ["direct", "enforce_rules", "check_director", "is_peak", "setting_key", "shot_runs_ok", "SHOT_TYPES"]
+__all__ = ["direct", "enforce_rules", "check_director", "is_peak", "setting_key", "same_setting", "shot_runs_ok", "SHOT_TYPES"]

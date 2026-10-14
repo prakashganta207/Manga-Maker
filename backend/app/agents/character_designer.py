@@ -15,7 +15,7 @@ import re
 
 from .contrast import contrast_problems, enforce_contrast
 from .runner import AgentStep, run_agent
-from .schemas import CharacterBibleDraft
+from .schemas import CharacterBibleDraft, CharacterDesign
 from .state import CharacterEntry, MangaProject
 
 SYSTEM = """You are the character designer of a black-and-white manga. Write a character bible entry for
@@ -33,11 +33,34 @@ Rules:
   * outfit: a different main item (e.g. hooded jacket vs. long coat vs. school uniform);
   * accessories: one signature item each, all different (scarf, goggles, headband, glasses, ...).
   Describe colours as tones: "jet-black", "white", "mid-grey", "dark". hair: style + length + tone.
-  eyes: shape/size. distinguishing_marks: one item or "none".
+  eyes: shape/size. distinguishing_marks: a permanent physical mark (scar, mole, freckles) or "none".
+- visual_tags describe what the character ALWAYS looks like. Never put story objects or actions in them
+  ("silver box clutched to chest", "holding a sword"): the tags go into every panel, so the prop would
+  appear everywhere.
+- sex: "male" or "female" as the story implies (he / she, boy / girl); "unspecified" only if it never says.
+  Image models draw girls by default, so this decides whether a character is drawn as a boy.
 - description: 1-3 sentences, the canonical look.
 - age_range, body_type, personality: short phrases. expression_range: the expressions this character
   shows in the story (e.g. neutral, happy, angry, sad, surprised).
 - Answer with JSON only, matching the schema."""
+
+
+# Tags that describe a held object / an action rather than the character's permanent look.
+_PROP = re.compile(r"\b(clutch\w*|hold\w*|carr(y|ies|ying)|grip\w*|clasp\w*|wield\w*|in (his|her|their) hands?)\b",
+                   re.IGNORECASE)
+
+
+def drop_props(design: CharacterDesign) -> list[str]:
+    """Remove story props from the permanent tags (a real model wrote "silver box clutched to chest" as a
+    distinguishing mark: the box would have been drawn in every panel). Returns notes."""
+    notes = []
+    tags = design.visual_tags
+    for field in ("accessories", "distinguishing_marks"):
+        value = getattr(tags, field)
+        if value and _PROP.search(value):
+            notes.append(f"{design.name}: {field} '{value}' is a held prop, not a permanent look -> none")
+            setattr(tags, field, "none")
+    return notes
 
 
 def slugify(name: str) -> str:
@@ -91,6 +114,8 @@ def design_characters(project: MangaProject, llm, prices=(None, None),
             check=check, soft_check=contrast, prices=prices,
         )
         designs = list(draft.characters)  # names were already made original by the Writer
+        for design in designs:
+            step.notes.extend(drop_props(design))
         fixed = enforce_contrast(others + [(d.name, d.visual_tags) for d in designs if d.name.lower() in mains])
         step.notes.extend(f"contrast fix: {n}" for n in fixed)
     else:

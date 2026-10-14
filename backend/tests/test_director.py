@@ -90,10 +90,15 @@ def test_is_peak():
 
 def test_check_director_layout_must_fit():
     page_plan, plan = plan_and_direction(["park"] * 3, ["establishing", "medium", "close-up"])
+    # Layout fit is a soft check (Phase 6): asked again, then fixed in code.
+    from app.agents.director import fix_layouts, layout_problems
     plan.pages[0].layout = "grid_6"
-    assert any("6 slots" in p for p in check_director(plan, page_plan))
+    assert any("6 slots" in p for p in layout_problems(plan, page_plan))
+    assert not check_director(plan, page_plan)
     plan.pages[0].layout = "nope"
-    assert any("unknown layout" in p for p in check_director(plan, page_plan))
+    assert any("unknown layout" in p for p in layout_problems(plan, page_plan))
+    assert fix_layouts(plan, page_plan) and plan.pages[0].layout != "nope"
+    assert not layout_problems(plan, page_plan)
     plan.pages[0].layout = "three_tier"
     assert check_director(plan, page_plan) == []
 
@@ -128,7 +133,7 @@ def test_prompt_has_style_shot_angle_and_exact_tags():
     prompt = build_prompt(panel, direction, {"aya": entry()})
     assert prompt.startswith("monochrome, greyscale, manga")
     assert SHOT_TAGS["close-up"] in prompt and ANGLE_TAGS["low"] in prompt
-    assert "short black bob, sharp eyes, sailor uniform, red scarf" in prompt
+    assert "short black bob, sharp eyes, sailor uniform, dark scarf" in prompt   # colours -> grey tones (Phase 6)
     assert "surprised, wide eyes" in prompt          # shock -> surprised expression
     assert "solo" in prompt and "setting: a rooftop" in prompt
     assert "color" in NEGATIVE_PROMPT and "speech bubble" in NEGATIVE_PROMPT
@@ -147,9 +152,13 @@ def test_expression_mapping():
     assert expression_for("pensive") == "neutral"
 
 
-def test_choose_reference_prefers_matching_expression():
+def test_choose_reference_prefers_matching_expression(monkeypatch):
+    from app.agents import prompt_builder
     sheets = CharacterSheets(turnaround="t.png", views={"front": "front.png"},
                              expression_refs={"happy": "happy.png", "neutral": "neutral.png"})
+    # Phase 6 default: the turnaround's front view (expression sheets drew different people on real runs).
+    assert choose_reference(entry(sheets=sheets), "joy") == ("front.png", "front")
+    monkeypatch.setattr(prompt_builder, "USE_EXPRESSION_REFS", True)   # REFERENCE_EXPRESSIONS=on
     assert choose_reference(entry(sheets=sheets), "joy") == ("happy.png", "happy")
     assert choose_reference(entry(sheets=sheets), "rage") == ("front.png", "front")
     assert choose_reference(entry(), "joy") == (None, "")

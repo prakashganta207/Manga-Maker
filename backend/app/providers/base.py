@@ -121,6 +121,7 @@ class ImageRequest:
     # Two-character panels (Phase 6): each reference's character tags, left to right. With these the
     # provider can keep each look in its own region of the picture instead of blending them.
     region_prompts: list[str] = field(default_factory=list)
+    region_split: float = 0.5        # where the left region ends (0..1), e.g. between the rough's figures
     # Inpainting (kind="inpaint"): repaint only the white area of `mask_image` on `init_image`.
     # `denoise` = how much of the masked area is redrawn (1.0 = from scratch, 0.5 = gentle change).
     init_image: Path | None = None

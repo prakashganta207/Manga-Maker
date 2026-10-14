@@ -12,6 +12,7 @@ How text-to-image prompts work (short version):
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -95,12 +96,19 @@ def expression_for(emotion: str) -> str:
     return "neutral"
 
 
+# Phase 6: the front view of the turnaround is the IP-Adapter reference by default. On the first real run
+# the expression sheet drew five DIFFERENT people (two of them long-haired girls) for one boy, and those
+# crops made every panel draw him as a girl. The turnaround's three views of one figure are reliable; the
+# panel's expression comes from the prompt tags. REFERENCE_EXPRESSIONS=on restores expression crops.
+USE_EXPRESSION_REFS = os.environ.get("REFERENCE_EXPRESSIONS", "off").strip().lower() in ("1", "on", "true", "yes")
+
+
 def choose_reference(character: CharacterEntry, emotion: str) -> tuple[str | None, str]:
-    """Pick the best reference image for IP-Adapter: the expression that matches the panel's
-    emotion if we have it, else the front view, else the whole turnaround sheet."""
+    """Pick the reference image for IP-Adapter: the turnaround's front view (else the whole turnaround
+    sheet); with REFERENCE_EXPRESSIONS=on, the expression crop matching the panel's emotion first."""
     expression = expression_for(emotion)
     sheets = character.sheets
-    if expression in sheets.expression_refs:
+    if USE_EXPRESSION_REFS and expression in sheets.expression_refs:
         return sheets.expression_refs[expression], expression
     if "front" in sheets.views:
         return sheets.views["front"], "front"
@@ -121,7 +129,8 @@ def build_prompt(panel: PlannedPanel, direction: DirectedPanel,
         face = EXPRESSION_TAGS[expression] if direction.shot != "establishing" else ""
         # A trained character LoRA is "summoned" by its trigger word, placed first in the group.
         trigger = f"{character.lora.trigger}, " if character.has_lora() else ""
-        parts.append(f"({trigger}{greyscale_tags(character.tag_prompt())}{', ' + face if face else ''})")
+        figure = f"{character.figure_tag()}, " if character.figure_tag() else ""
+        parts.append(f"({trigger}{figure}{greyscale_tags(character.tag_prompt())}{', ' + face if face else ''})")
     parts += [panel.action.rstrip("."), f"setting: {panel.setting}", direction.composition.rstrip(".")]
     mood = MOOD_TAGS.get(panel.emotion.lower())
     if mood:

@@ -28,15 +28,22 @@ SHEET_STYLE = "monochrome, greyscale, manga, clean lineart, flat shading, simple
 SHEET_NEGATIVE = BASE_NEGATIVE + ", different characters, scenery, background objects, cropped, panel border"
 
 
+def _who(character: CharacterEntry) -> str:
+    """'1boy, ' / '1girl, ' (image models draw girls unless told) + the fixed tags, colours as grey tones."""
+    from .prompt_builder import greyscale_tags
+    figure = f"{character.figure_tag()}, " if character.figure_tag() else ""
+    return figure + greyscale_tags(character.tag_prompt())
+
+
 def turnaround_prompt(character: CharacterEntry) -> str:
     return (f"character turnaround sheet, reference sheet, the same character three times side by side, "
-            f"front view, side view, back view, full body, standing straight, ({character.tag_prompt()}), "
+            f"front view, side view, back view, full body, standing straight, ({_who(character)}), "
             f"{character.body_type}, {SHEET_STYLE}")
 
 
 def expression_prompt(character: CharacterEntry) -> str:
-    return (f"expression sheet, five portraits of the same character in a row, head and shoulders, "
-            f"{', '.join(EXPRESSIONS)} expressions, ({character.tag_prompt()}), {SHEET_STYLE}")
+    return (f"expression sheet, five portraits of the same character in a row, identical hair and outfit, "
+            f"head and shoulders, {', '.join(EXPRESSIONS)} expressions, ({_who(character)}), {SHEET_STYLE}")
 
 
 def autocrop(image: Image.Image, pad: int = 16) -> Image.Image:

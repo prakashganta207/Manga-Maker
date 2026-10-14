@@ -306,7 +306,7 @@ def build_character_bible(beat_sheet: dict) -> dict[str, Any]:
         body = _BODY[_stable_index(name, len(_BODY), "body")]
         age = _AGES[_stable_index(name, len(_AGES), "age")]
         characters.append({
-            "name": name, "role": c["role"], "age_range": age, "body_type": body,
+            "name": name, "role": c["role"], "sex": "unspecified", "age_range": age, "body_type": body,
             "description": f"{name} is a {body} character in their {age}, with {tags['hair']}, "
                            f"{tags['eyes']} and {tags['outfit']}.",
             "visual_tags": tags,
@@ -318,7 +318,7 @@ def build_character_bible(beat_sheet: dict) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- director
 def build_director_plan(context: dict) -> dict[str, Any]:
-    from ..agents.director import is_peak, setting_key
+    from ..agents.director import is_peak, same_setting
     from ..agents.schemas import BeatSheet, PagePlan
     from ..pipeline.templates import best_template
 
@@ -332,8 +332,8 @@ def build_director_plan(context: dict) -> dict[str, Any]:
         for panel in page.panels:
             beat = sheet.beat(panel.beat)
             intensity = beat.intensity if beat else 2
-            key = setting_key(panel.setting)
-            if key != previous_setting:
+            key = panel.setting
+            if not same_setting(previous_setting, key):
                 shot, angle = "establishing", "bird's eye" if intensity <= 2 else "high"
             elif is_peak(panel, sheet):
                 shot, angle = ("extreme close-up" if panel.size == "small" else "close-up"), \

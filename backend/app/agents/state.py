@@ -159,6 +159,9 @@ class StoryboardFrame(BaseModel):
     control_type: str = "openpose"   # openpose | lineart
     seconds: float = 0.0
     note: str = ""
+    # Where the figures stand in the rough (face centres, 0..1 from the left). For two-character panels
+    # the regional masks split between the first two, so each look lands on the right figure.
+    figures: list[float] = Field(default_factory=list)
 
 
 class PanelResult(BaseModel):

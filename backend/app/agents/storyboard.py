@@ -59,6 +59,9 @@ def storyboard_panel(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Plan
     rough_path = folder / f"p{spec.page:02d}_{spec.panel:02d}_rough.png"
     rough.save(rough_path)
     frame = StoryboardFrame(page=spec.page, panel=spec.panel, rough=rough_path.relative_to(ctx.job_dir).as_posix())
+    if len(planned.characters) >= 2:
+        from ..vision.faces import detect_faces
+        frame.figures = sorted(round((f.x + f.w / 2) / rough.width, 3) for f in detect_faces(rough))[:4]
     tried = []
     for mode in control_modes(ctx.settings, planned):
         control = ctx.image.preprocess(rough_path, mode)
@@ -81,6 +84,8 @@ def storyboard_panel(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Plan
 
 def node_storyboard(p: MangaProject, ctx: Ctx) -> None:
     """Pipeline node: one rough + control image per panel (skipped when ControlNet is unavailable)."""
+    from .pipeline import release_llm   # late import (pipeline imports this module)
+    release_llm(ctx)
     if not storyboard_enabled(ctx.settings, ctx.image):
         p.add_step(AgentStep(agent="storyboard", label="Storyboard", status="skipped",
                              notes=["ControlNet not available (or STORYBOARD=off): panels are drawn from the prompt only"]))
@@ -122,4 +127,13 @@ def control_for(p: MangaProject, ctx: Ctx, page: int, panel: int) -> dict:
             "control_strength": ctx.settings.controlnet_strength, "control_end": ctx.settings.controlnet_end}
 
 
-__all__ = ["node_storyboard", "storyboard_panel", "storyboard_done", "control_for", "storyboard_enabled"]
+def region_split(p: MangaProject, page: int, panel: int) -> float:
+    """Where the left character's region ends (0..1): halfway between the first two figures the rough
+    shows (ControlNet keeps the final drawing on that layout), else the middle of the panel."""
+    frame = p.storyboard(page, panel)
+    if frame is not None and frame.control and len(frame.figures) >= 2:
+        return round(min(0.8, max(0.2, (frame.figures[0] + frame.figures[1]) / 2)), 3)
+    return 0.5
+
+
+__all__ = ["region_split", "node_storyboard", "storyboard_panel", "storyboard_done", "control_for", "storyboard_enabled"]

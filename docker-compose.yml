@@ -4,6 +4,8 @@
 # API keys and provider settings come from ./.env (copy .env.example).
 # ComfyUI runs on your host (it needs the GPU directly, see SETUP_COMFYUI.md); the backend
 # container reaches it at http://host.docker.internal:8188 -> set COMFYUI_URL to that in .env.
+# Same for a local LLM: OLLAMA_URL=http://host.docker.internal:11435 (python scripts/tasks.py ollama on the host).
+# UNTESTED: Docker isn't installed on the machine this was built on (see README).
 services:
   backend:
     build:

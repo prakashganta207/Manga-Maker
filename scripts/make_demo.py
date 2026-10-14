@@ -136,9 +136,15 @@ def main() -> int:
     for job_id, _ in CHAPTERS:
         slim_copy(args.work / job_id, demo / "jobs" / job_id)
     slim_copy(args.work / "projects" / PROJECT, demo / "projects" / PROJECT)
+    from app.agents.state import MangaProject
+    first = MangaProject.load(args.work / CHAPTERS[0][0])
+    real = llm.name != "mock" and image.name != "mock"
     (demo / "demo.json").write_text(json.dumps({
-        "project_id": PROJECT, "jobs": [j for j, _ in CHAPTERS], "title": "Rooftop Courier",
-        "providers": {"llm": llm.name, "image": image.name},
+        "project_id": PROJECT, "jobs": [j for j, _ in CHAPTERS],
+        "title": first.series_title or first.title,           # the Writer's title, not a made-up one
+        "providers": {"llm": llm.name, "llm_model": getattr(llm, "model", ""), "image": image.name},
+        "real": real,                                          # False = made with mock providers (placeholders)
+        "lora": args.train_lora,
         "made_at": time.strftime("%Y-%m-%d %H:%M"),
     }, indent=2), encoding="utf-8")
     readable = ROOT / "samples" / "output" / "rooftop_series"

@@ -239,3 +239,17 @@ def test_regional_falls_back_when_nodes_are_missing(tmp_path):
     refs = [ref_file(tmp_path, "a.png"), ref_file(tmp_path, "b.png")]
     provider.generate(ImageRequest(prompt="p", reference_images=refs, region_prompts=["a", "b"]))
     assert provider.last_info["workflow"] == "ipadapter_2ref" and provider.warnings
+
+
+def test_region_split_follows_the_storyboard_figures(tmp_path):
+    from PIL import Image
+    from app.agents.state import MangaProject, StoryboardFrame
+    from app.agents.storyboard import region_split
+    from app.providers.comfyui_image import region_masks
+
+    p = MangaProject(job_id="j", project_id="j", story="s")
+    p.storyboards = [StoryboardFrame(page=1, panel=1, rough="r.png", control="c.png", figures=[0.2, 0.4])]
+    assert region_split(p, 1, 1) == 0.3
+    assert region_split(p, 1, 2) == 0.5                                     # no rough -> the middle
+    left, _ = (Image.open(x) for x in region_masks(200, 50, tmp_path, split=0.3))
+    assert left.getpixel((40, 10)) == 255 and left.getpixel((100, 10)) == 0

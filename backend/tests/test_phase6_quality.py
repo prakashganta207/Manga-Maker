@@ -185,3 +185,23 @@ def test_soft_check_retries_then_accepts_with_a_warning():
                              task="t", context={}, soft_check=lambda r: ["make them look different"])
     assert len(calls) == 3 and "make them look different" in calls[1]
     assert step.status == "ok" and any("warning" in n for n in step.notes)
+
+
+# ----------------------------------------------------------------------------- real-run findings
+def test_reworded_settings_are_the_same_place():
+    from app.agents.director import same_setting
+    real = ["night market rooftops, drones scanning below", "rooftop edge, steam rising from alley below",
+            "edge of rooftop, river below", "riverbank, cityscape darkened by the explosion"]
+    assert [same_setting(a, b) for a, b in zip([None] + real, real)] == [False, True, True, False]
+
+
+def test_held_props_are_not_permanent_tags():
+    from app.agents.character_designer import drop_props
+    from app.agents.schemas import CharacterDesign
+    design = CharacterDesign(name="Kenji", role="r", age_range="teen", body_type="slim", description="d",
+                             personality="p", visual_tags=VisualTags(
+                                 hair="short spiky jet-black hair", eyes="narrow eyes", outfit="vest",
+                                 accessories="faded bandana", distinguishing_marks="silver box clutched to chest"))
+    notes = drop_props(design)
+    assert design.visual_tags.distinguishing_marks == "none" and design.visual_tags.accessories == "faded bandana"
+    assert notes

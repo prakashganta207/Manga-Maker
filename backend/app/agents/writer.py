@@ -15,7 +15,7 @@ import re
 
 from . import safety
 from .runner import AgentStep, run_agent
-from .schemas import NARRATOR, BeatSheet, PagePlan
+from .schemas import NARRATOR, BeatSheet, PagePlan, PlannedPage
 from .state import MangaProject
 
 BEAT_SYSTEM = """You are the story editor of a manga studio. Break the user's story into a beat sheet.
@@ -120,13 +120,15 @@ def words(text: str | None) -> int:
 
 def check_page_plan(plan: PagePlan, sheet: BeatSheet, max_pages: int, max_panels: int) -> list[str]:
     problems: list[str] = []
-    if len(plan.pages) > max_pages:
-        problems.append(f"use at most {max_pages} page(s); you used {len(plan.pages)}")
+    total = sum(len(page.panels) for page in plan.pages)
+    if total > max_pages * max_panels:
+        # Too many pages is fixed in code (repack_pages); only send it back when the panels can't fit at all.
+        problems.append(f"use at most {max_pages} page(s) of at most {max_panels} panels ({total} panels is too many)")
     known = {c.name.lower() for c in sheet.characters}
     beat_ids = {b.id for b in sheet.beats}
     seen: list[int] = []
     for page in plan.pages:
-        if len(page.panels) > max_panels:
+        if len(page.panels) > max_panels and len(plan.pages) <= max_pages:
             problems.append(f"page {page.page_number} has {len(page.panels)} panels; max is {max_panels}")
         for panel in page.panels:
             where = f"page {page.page_number} panel {panel.panel_number}"
@@ -186,9 +188,30 @@ def visible_characters(panel, known: list[str]) -> list[str]:
     return found[:4]
 
 
-def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str]) -> list[str]:
+def repack_pages(plan: PagePlan, max_pages: int, max_panels: int) -> list[str]:
+    """Real models sometimes ignore the page limit (Qwen3-VL wrote 5, then 3 pages for a 2-page budget, three
+    times in a row). Re-flowing the panels in story order into the allowed pages is exact and free, so code
+    does it instead of failing the job. Each new page keeps the page-turn hook of its last original panel."""
+    if len(plan.pages) <= max_pages:
+        return []
+    flat = [(page, panel) for page in plan.pages for panel in page.panels]
+    per_page = -(-len(flat) // max_pages)            # ceil
+    if per_page > max_panels:
+        return []                                     # can't fit: check_page_plan reports it
+    pages = []
+    for start in range(0, len(flat), per_page):
+        chunk = flat[start:start + per_page]
+        pages.append(PlannedPage(page_number=len(pages) + 1, panels=[panel for _, panel in chunk],
+                                 page_turn=chunk[-1][0].page_turn))
+    before = len(plan.pages)
+    plan.pages = pages
+    return [f"{before} pages -> {len(pages)} (max {max_pages}): panels re-flowed in order"]
+
+
+def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str],
+                        max_pages: int | None = None, max_panels: int = 6) -> list[str]:
     """Small fixes done in code instead of another LLM round-trip. Returns notes."""
-    notes: list[str] = []
+    notes: list[str] = repack_pages(plan, max_pages, max_panels) if max_pages else []
     known = [c.name for c in sheet.characters]
     canonical = {c.name.lower(): c.name for c in sheet.characters} | {NARRATOR.lower(): NARRATOR}
     for page in plan.pages:
@@ -245,7 +268,7 @@ def plan_pages(project: MangaProject, llm, prices=(None, None)) -> AgentStep:
         inputs_summary={"beats": len(sheet.beats), "max_pages": max_pages, "max_panels_per_page": max_panels},
         check=lambda p: check_page_plan(p, sheet, max_pages, max_panels), prices=prices,
     )
-    step.notes.extend(normalise_page_plan(plan, sheet, project.renames))
+    step.notes.extend(normalise_page_plan(plan, sheet, project.renames, max_pages, max_panels))
     project.page_plan = plan
     step.output = plan.model_dump(mode="json")
     return step

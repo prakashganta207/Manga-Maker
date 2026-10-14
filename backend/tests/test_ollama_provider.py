@@ -82,3 +82,26 @@ def test_ollama_thinking_only_answer_names_the_fix():
     provider = OllamaLLMProvider(Settings(ollama_model="qwen3-vl:8b"), client=fake(handler))
     with pytest.raises(ProviderError, match="instruct"):
         provider.generate_json(system="s", user="u", schema={}, task="t", context={})
+
+
+def test_local_llm_and_image_model_take_turns_on_the_gpu(tmp_path, settings, story):
+    """With a local LLM, the Editor review unloads SDXL first and the LLM right after (8 GB card)."""
+    from app.agents.pipeline import new_project, run_project
+    from app.providers.mock_image import MockImageProvider
+    from app.providers.mock_llm import MockLLMProvider
+
+    events = []
+
+    class LocalLLM(MockLLMProvider):
+        def unload(self):
+            events.append("llm-unload")
+
+    class Image(MockImageProvider):
+        def free_memory(self):
+            events.append("image-free")
+
+    settings.auto_approve = True
+    run_project(new_project(story, "job", settings), settings=settings, job_dir=tmp_path, llm=LocalLLM(), image=Image())
+    reviews = events.count("llm-unload")
+    assert reviews >= 3 and events[0] == "llm-unload"          # unloaded before the sheets are drawn
+    assert "image-free" in events

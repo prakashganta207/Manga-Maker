@@ -100,7 +100,8 @@ def art_dividers(visible: Image.Image | None, rect: Rect, min_share: float = 0.4
     How: a drawn border is a long, thin, straight dark line. For every column (and row) we measure the
     longest unbroken run of dark pixels; a border has a run over `min_share` of the picture while the
     columns a few pixels to each side don't (that rules out big dark areas like hair or night sky).
-    Returns rects in page coordinates covering each line segment (+ a small margin)."""
+    Two such lines with blank paper between them are a gutter. Returns rects in page coordinates
+    covering each gutter (+ a small margin)."""
     if visible is None:
         return []
     import numpy as np
@@ -118,16 +119,31 @@ def art_dividers(visible: Image.Image | None, rect: Rect, min_share: float = 0.4
         for i in range(margin, count - margin):
             if best[i] < min_share * length:
                 continue
-            side = max(best[max(0, i - 5)], best[min(count - 1, i + 5)])
+            side = max(best[max(0, i - 3)], best[min(count - 1, i + 3)])
             if side > 0.5 * best[i]:
                 continue                     # part of a wide dark area, not a thin line
             if found and i - found[-1][0] <= 3:
                 continue                     # same line, a pixel or two over
             found.append((i, int(end[i] - best[i] + 1), int(end[i] + 1)))
-        for i, start, stop in found:
-            pos, a, b = i * 2, start * 2, stop * 2
-            walls.append(Rect(rect.x + pos - 6, rect.y + a, 12, b - a) if vertical
-                         else Rect(rect.x + a, rect.y + pos - 6, b - a, 12))
+        # A lone straight line can be a horizon or a building edge. A drawn panel layout has GUTTERS: two
+        # parallel border lines a few pixels apart with blank paper between them. Keep only such pairs.
+        used: set[int] = set()
+        for k, (i, start, stop) in enumerate(found):
+            for j, start2, stop2 in found[k + 1:]:
+                if not 4 <= j - i <= 30 or i in used or j in used:
+                    continue
+                overlap = min(stop, stop2) - max(start, start2)
+                if overlap < 0.5 * min(stop - start, stop2 - start2):
+                    continue
+                lo, hi = max(start, start2), min(stop, stop2)
+                paper = grey[lo:hi, i + 2:j - 1] if vertical else grey.T[lo:hi, i + 2:j - 1]
+                if paper.size == 0 or paper.mean() < 200:
+                    continue
+                used |= {i, j}
+                pos, a, b = i * 2, lo * 2, hi * 2
+                width = (j - i) * 2
+                walls.append(Rect(rect.x + pos - 6, rect.y + a, width + 12, b - a) if vertical
+                             else Rect(rect.x + a, rect.y + pos - 6, b - a, width + 12))
     return walls
 
 

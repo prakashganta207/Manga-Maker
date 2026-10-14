@@ -190,12 +190,27 @@ class VisualTags(BaseModel):
 class CharacterDesign(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     role: str = Field(min_length=1, max_length=120)
+    # Anime image models draw a girl unless told otherwise, so the bible records it ("1boy" / "1girl").
+    sex: Literal["male", "female", "unspecified"] = Field(
+        description="male / female as the story implies (he/she); unspecified only if the story never says")
     age_range: str = Field(min_length=1, max_length=30, description="e.g. 'mid teens', 'late 30s'")
     body_type: str = Field(min_length=1, max_length=60)
     description: str = Field(min_length=1, max_length=400, description="Canonical visual description")
     visual_tags: VisualTags
     personality: str = Field(min_length=1, max_length=200)
     expression_range: list[str] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="before")
+    @classmethod
+    def older_bibles(cls, data: object) -> object:
+        # Bibles saved before Phase 6 have no "sex" field.
+        if isinstance(data, dict) and "sex" not in data:
+            data = {**data, "sex": "unspecified"}
+        return data
+
+    def figure_tag(self) -> str:
+        """The booru tag that tells the image model who to draw."""
+        return {"male": "1boy", "female": "1girl"}.get(self.sex, "")
 
 
 class CharacterBibleDraft(BaseModel):

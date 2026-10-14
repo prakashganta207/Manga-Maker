@@ -67,7 +67,8 @@ def test_apply_revision_updates_plan_director_and_prompt(project, tmp_path):
     assert "smile" in spec.negative_prompt
     assert spec.seed != old_seed and draw.seed == spec.seed
     if spec.references:
-        assert any(": angry" in k for k in spec.reference_kinds)   # furious -> angry expression reference
+        assert all(": front" in k for k in spec.reference_kinds)    # front-view references (Phase 6 default)
+        assert "angry" in spec.prompt                                # the expression comes from the prompt
 
 
 def test_keep_seed_keeps_composition(project, tmp_path):

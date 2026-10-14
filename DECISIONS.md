@@ -292,8 +292,10 @@ reasonable option; change freely.
     signature, logo, multiple panels, panel border, split screen...) in 0 of 8. Character sheets use the same
     negatives *without* "multiple views" (a turnaround sheet is multiple views).
 77. **Drawn text / borders are also caught after drawing**: a 10th Editor criterion `no_text`, `text_regions`
-    boxes in the Editor's fix, and a code check (`letterer.art_dividers`: long thin straight dark runs) for panel
-    borders drawn inside the art (found in 7/8 old-prompt images, 0/8 new, ~0.03 s). Borders → fail + new seed.
+    boxes in the Editor's fix, and a code check (`letterer.art_dividers`) for panel layouts drawn inside the art:
+    two long, thin, parallel dark lines with blank paper between them (a gutter). A single straight line is
+    ignored, because horizons and building edges look the same; the first version (single lines) fired on mock
+    scenery. Found in 5 of the 7 old-prompt images that had drawn layouts, 0 false hits, ~0.03 s. → fail + new seed.
     Text as the only serious problem → the next attempt **inpaints just those boxes** (denoise 0.85, strong
     no-text negative) instead of discarding a good drawing; with other problems → a full redraw.
 78. **Text is never cut**: Writer narration = a caption in its own words (≤ 20 words asked, > 30 sent back);
@@ -319,3 +321,24 @@ reasonable option; change freely.
     keeps 0.9× weight instead of 0.65×), and each character's bible tags applied only in its region
     (ConditioningSetMask + ConditioningCombine, all core nodes). Left/right follows the prompt builder's order.
     Falls back to the old blended workflow when the nodes are missing (`REGIONAL_IPADAPTER=off` to disable).
+    Measured honestly (2 seeds, fixed prompt, no ControlNet): with both groups left in the global prompt the
+    stronger look (Aya: white hair, scarf) won everywhere, so the groups are moved OUT of the global prompt; and
+    the model still puts the *first-listed* character big in the centre whatever the masks say. So the split
+    point follows the storyboard rough (YOLO faces on the rough, halfway between the first two figures), which
+    ControlNet then keeps; 50/50 only without a rough. Extra cost ~+200 MiB peak VRAM, no extra time.
+83. **Fixes from the first full real run (Qwen3-VL 8B + SDXL), all done in code rather than by re-asking:**
+    - *Settings*: the model words the same place differently in every panel, so "setting changed → establishing
+      shot" fired on every panel. Same place now = the settings' first phrases share a place word
+      (`director.same_setting`): 6 → 3 establishing shots on the sample.
+    - *Page budget*: it wrote 5, then 3, then 3 pages for a 2-page budget and the job failed after 3 attempts.
+      Extra pages are now re-flowed in story order (`writer.repack_pages`); only "can't fit at all" is an error.
+    - *Layouts*: a wrong-sized / unknown layout is a soft check (asked again, then `best_template` in code).
+    - *Props in the bible*: "silver box clutched to chest" as a distinguishing mark would put the box in every
+      panel; held-object wording (clutch / hold / carry / grip / wield) is removed from permanent tags.
+84. **Characters have a sex in the bible → `1boy` / `1girl` in every prompt.** Anime checkpoints draw a girl
+    unless told otherwise; with no gender anywhere, the real Editor rejected "Kenji" three times for having long
+    twin-tails. Older bibles load as "unspecified" (no tag).
+85. **IP-Adapter references = the turnaround's front view by default** (`REFERENCE_EXPRESSIONS=on` brings back
+    the emotion-matched expression crops). The real expression sheet for one boy drew five different people,
+    two of them long-haired girls, and those crops steered the panels. The three turnaround views of one figure
+    were reliable; the panel's expression still comes from the prompt's expression tags.

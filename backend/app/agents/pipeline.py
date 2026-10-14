@@ -87,8 +87,18 @@ def main_characters(p: MangaProject) -> list:
     return [c for c in p.characters if c.name.lower() in names]
 
 
+def release_llm(ctx: Ctx) -> None:
+    """A local LLM (Ollama) stays in VRAM for OLLAMA_KEEP_ALIVE after the text agents; unload it before an
+    image stage so SDXL gets the whole 8 GB card."""
+    unload = getattr(ctx.llm, "unload", None)
+    if callable(unload):
+        unload()
+
+
 def node_reference_sheets(p: MangaProject, ctx: Ctx) -> None:
     todo = [c for c in main_characters(p) if not sheets_present(c, ctx.job_dir)]
+    if todo:
+        release_llm(ctx)
     for index, character in enumerate(todo, start=1):
         ctx.progress("sheets", (index - 1) / len(todo), f"Drawing {character.name}'s turnaround + expressions")
         started = time.monotonic()

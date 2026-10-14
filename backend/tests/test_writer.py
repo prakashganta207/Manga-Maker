@@ -183,3 +183,22 @@ def test_mock_writer_titles_and_captions_look_real():
     for _, panel in project.page_plan.all_panels():
         if panel.narration:
             assert "…" not in panel.narration and len(panel.narration.split()) <= 20
+
+
+def test_too_many_pages_are_reflowed_in_code():
+    project = new_project(ACTION, max_pages=2)
+    write_beat_sheet(project, MockLLMProvider())
+    sheet = project.beat_sheet
+    beat = sheet.beats[0].id
+    panel = lambda n: {"panel_number": n, "beat": beat, "purpose": "p", "size": "medium", "characters": ["Kenji"],
+                       "action": f"a{n}", "setting": "roof", "emotion": "tense"}
+    plan = PagePlan.model_validate({"pages": [{"page_number": i + 1, "panels": [panel(1), panel(2)],
+                                               "page_turn": f"hook {i}"} for i in range(3)]})
+    assert not any("page" in p and "too many" in p for p in check_page_plan(plan, sheet, 2, 6))
+    notes = normalise_page_plan(plan, sheet, {}, max_pages=2, max_panels=6)
+    assert len(plan.pages) == 2 and [len(p.panels) for p in plan.pages] == [3, 3]
+    assert [pn.action for _, pn in plan.all_panels()] == ["a1", "a2", "a1", "a2", "a1", "a2"]   # order kept
+    assert plan.pages[1].page_turn == "hook 2" and notes
+    crowded = PagePlan.model_validate({"pages": [{"page_number": i + 1, "panels": [panel(j + 1) for j in range(6)]}
+                                                 for i in range(3)]})
+    assert any("too many" in p for p in check_page_plan(crowded, sheet, 2, 6))

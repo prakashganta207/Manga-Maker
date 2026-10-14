@@ -134,4 +134,4 @@ def test_inpaint_prompt_includes_character_tags(settings, story, tmp_path):
     name = project.characters[0].name
     prompt = inpaint_prompt(project, "her face, determined", name)
     assert project.characters[0].tag_prompt() in prompt and "her face, determined" in prompt
-    assert "(" not in inpaint_prompt(project, "a lamp", None).split("manga, comic panel")[1].split("ink")[0]
+    assert "(" not in inpaint_prompt(project, "a lamp", None).split("manga style illustration")[1].split("ink")[0]

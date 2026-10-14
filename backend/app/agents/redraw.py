@@ -81,7 +81,7 @@ def region_prompts(p: MangaProject, spec: PanelPrompt, prompt: str) -> list[str]
 
 def default_generator(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: PlannedPanel,
                       directed: DirectedPanel) -> Generator:
-    from .storyboard import control_for  # late import (storyboard imports graph/state only)
+    from .storyboard import control_for, region_split  # late import (storyboard imports graph/state only)
 
     def generate(draw: DrawSettings, attempt: int) -> tuple[Image.Image, dict[str, Any]]:
         control = control_for(p, ctx, spec.page, spec.panel)   # the storyboard's pose / line art, if any
@@ -90,6 +90,7 @@ def default_generator(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Pla
             seed=draw.seed, kind="panel", reference_images=[ctx.job_dir / r for r in spec.references],
             ipadapter_weight=draw.ipadapter_weight, loras=list(spec.loras),
             region_prompts=region_prompts(p, spec, draw.prompt) if len(spec.references) >= 2 else [],
+            region_split=region_split(p, spec.page, spec.panel),
             metadata={"page": spec.page, "panel": spec.panel, "shot": directed.shot, "angle": directed.angle,
                       "characters": list(planned.characters), "mood": planned.emotion, "attempt": attempt},
             **control,
@@ -192,16 +193,26 @@ def review_attempt(p: MangaProject, ctx: Ctx, attempt: PanelAttempt, spec: Panel
         attempt.status, attempt.note = "unreviewed", problem
         p.budget.exhausted = p.budget.exhausted or problem
         return
+    # A local LLM (Ollama) shares the 8 GB GPU with the image model: give it the whole card for the
+    # review (unload SDXL), then unload the LLM so the next drawing gets the card back. Without this
+    # swap one of them spills onto the CPU and runs several times slower.
+    shares_gpu = hasattr(ctx.llm, "unload")
+    if shares_gpu:
+        ctx.image.free_memory()
     try:
         review, step = review_panel(project=p, spec=spec, planned=planned, directed=directed,
                                     image=ctx.job_dir / attempt.image, job_dir=ctx.job_dir, attempt=attempt.attempt,
                                     prompt=attempt.prompt, consistency=attempt.consistency, llm=ctx.llm,
                                     prices=ctx.prices, seed=attempt.seed)
     except AgentFailed as exc:  # a broken review must not sink the whole manga
+        if shares_gpu:
+            ctx.llm.unload()
         p.add_step(exc.step)
         attempt.status, attempt.note = "unreviewed", f"Editor failed: {exc}"
         p.warn("Some panels could not be reviewed by the Editor (see the Quality loop)")
         return
+    if shares_gpu:
+        ctx.llm.unload()
     p.add_step(step)
     borders = drawn_borders(ctx.job_dir / attempt.image)
     if borders:
