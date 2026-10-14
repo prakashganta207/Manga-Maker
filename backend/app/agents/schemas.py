@@ -289,7 +289,14 @@ class EditorFix(BaseModel):
     @field_validator("prompt_add", "prompt_remove", "negative_add")
     @classmethod
     def clean_tags(cls, v: list[str]) -> list[str]:
-        tags = [" ".join(t.replace(",", " ").split())[:60] for t in v]
+        tags = []
+        for t in v:
+            words = t.replace(",", " ").split()
+            tag = " ".join(words)
+            while len(tag) > 60 and len(words) > 1:      # small models write sentences; cut at a word
+                words = words[:-1]
+                tag = " ".join(words)
+            tags.append(tag[:60])
         return [t for t in tags if t]
 
     @field_validator("text_regions")

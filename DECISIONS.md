@@ -342,3 +342,16 @@ reasonable option; change freely.
     the emotion-matched expression crops). The real expression sheet for one boy drew five different people,
     two of them long-haired girls, and those crops steered the panels. The three turnaround views of one figure
     were reliable; the panel's expression still comes from the prompt's expression tags.
+86. **LoRA dataset = only images that are certainly the character**: the turnaround's 3 views, their mirror
+    images and a YOLO head-and-shoulders crop of the front view, plus accepted solo panels with CLIP ≥ 0.85.
+    Expression crops only with `REFERENCE_EXPRESSIONS=on` (real expression sheets mixed in other people).
+    Captions carry `1boy` / `1girl`. M3's comparison (`scripts/lora_compare.py`) redraws the *same* panels with
+    the same prompt, seed, references and ControlNet guide, adding only the trigger word + LoRA.
+87. **A generation that runs far longer than normal is treated like out-of-memory**: ComfyUI prompts are
+    interrupted on timeout (they kept the GPU busy otherwise), and a ControlNet panel gets 6 minutes (it
+    normally takes ~2) before it is redrawn without ControlNet. Cause seen on real runs: 2 references + regions +
+    ControlNet overflowing 8 GB, and once another program (a game) using the GPU.
+88. **Lettering polish from real pages**: a speech tail that crosses another box is shortened or dropped; sound
+    effects are kept once per page and at most two per panel (the model repeated "HORN", "WHOOSH").
+89. **Long real runs wait for an idle GPU** (`scripts/wait_gpu_idle.py`): the laptop is shared with the user's
+    own programs, and a game on the GPU made SDXL ~80× slower (163 s per step).
