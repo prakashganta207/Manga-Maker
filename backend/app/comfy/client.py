@@ -156,8 +156,9 @@ class ComfyClient:
                               data={"overwrite": "true"}).json()
         return f"{info['subfolder']}/{info['name']}" if info.get("subfolder") else info["name"]
 
-    def run(self, workflow: dict[str, Any]) -> Image.Image:
-        """Queue a workflow, wait for it, return the first saved image."""
+    def run(self, workflow: dict[str, Any], timeout: float | None = None) -> Image.Image:
+        """Queue a workflow, wait for it, return the first saved image. On timeout the prompt is
+        interrupted (otherwise it keeps the GPU busy and the next job waits behind it)."""
         missing = self.capabilities().missing_nodes(
             {n["class_type"] for n in workflow.values() if isinstance(n, dict)})
         if missing:
@@ -167,7 +168,8 @@ class ComfyClient:
         if not prompt_id:
             raise ProviderError(f"ComfyUI rejected the workflow: {json.dumps(body)[:400]}")
 
-        deadline = time.monotonic() + self.timeout
+        limit = timeout or self.timeout
+        deadline = time.monotonic() + limit
         while time.monotonic() < deadline:
             entry = self._call("GET", f"/history/{prompt_id}").json().get(prompt_id)
             if entry:
@@ -186,7 +188,12 @@ class ComfyClient:
                 if status.get("completed"):
                     raise ProviderError("ComfyUI finished but produced no image (missing SaveImage node?)")
             time.sleep(self.poll_interval)
-        raise ProviderError(f"ComfyUI timed out after {self.timeout}s")
+        try:
+            self._call("POST", "/interrupt")
+            self._call("POST", "/queue", json={"delete": [prompt_id]})
+        except ProviderError:
+            pass
+        raise ProviderError(f"ComfyUI timed out after {limit:.0f}s")
 
     def free(self) -> None:
         """Ask ComfyUI to unload models and release VRAM (best effort)."""

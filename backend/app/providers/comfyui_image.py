@@ -51,6 +51,9 @@ def region_masks(width: int, height: int, folder: Path, overlap: float = 0.16, s
     return paths
 
 
+SLOW_PANEL_SECONDS = 360   # a ControlNet panel normally takes ~2 min on the 8 GB laptop GPU
+
+
 class ComfyUIImageProvider(ImageProvider):
     name = "comfyui"
 
@@ -176,15 +179,21 @@ class ComfyUIImageProvider(ImageProvider):
         started = time.monotonic()
         name, workflow = self.build(request)
         fallback = None
+        # With ControlNet + two references + regions, SDXL can overflow 8 GB; ComfyUI then streams weights
+        # between RAM and VRAM every step and one image takes 15+ minutes instead of ~2. Treat a run that
+        # takes much longer than normal like an out-of-memory error: stop it and retry without ControlNet.
+        timeout = min(self.settings.comfyui_timeout, SLOW_PANEL_SECONDS) if request.control_image else None
         try:
-            image = self.comfy.run(workflow)
+            image = self.comfy.run(workflow, timeout=timeout)
         except ProviderError as exc:
-            if "out of memory" not in str(exc).lower() and "out of vram" not in str(exc).lower():
+            text = str(exc).lower()
+            if "out of memory" not in text and "out of vram" not in text and not ("timed out" in text and timeout):
                 raise
             # 8 GB fallback: drop the heaviest extra (ControlNet), else draw at ~85% resolution.
             self.comfy.free()
             if request.control_image:
-                fallback = "out of VRAM: retried without ControlNet"
+                fallback = ("too slow (GPU memory full): retried without ControlNet" if "timed out" in text
+                            else "out of VRAM: retried without ControlNet")
                 request = replace(request, control_image=None)
             else:
                 fallback = "out of VRAM: retried at 85% resolution"

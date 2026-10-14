@@ -73,7 +73,9 @@ def evaluate(project: MangaProject, character: CharacterEntry, job_dir: Path, im
     for label, use_lora in (("before", False), ("after", True)):
         scores, paths = [], []
         for seed in EVAL_SEEDS:
-            prompt = EVAL_PROMPT.format(tags=(f"{character.lora.trigger}, " if use_lora else "") + character.tag_prompt())
+            figure = f"{character.figure_tag()}, " if character.figure_tag() else ""   # 1boy / 1girl
+            prompt = EVAL_PROMPT.format(tags=(f"{character.lora.trigger}, " if use_lora else "") + figure
+                                        + character.tag_prompt())
             img = image.generate(ImageRequest(
                 prompt=prompt, negative_prompt="color, text, watermark, lowres, bad hands", width=832, height=1216,
                 seed=seed, kind="panel", reference_images=[job_dir / ref] if ref else [],

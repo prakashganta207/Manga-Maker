@@ -41,23 +41,23 @@ vote in the Editor's pass/fail decision).
 ```mermaid
 flowchart TD
     S([Story<br/>+ story so far for chapter 2+]) --> W1
-    subgraph Plan["Planning agents (LLM, strict JSON + validation + retries)"]
+    subgraph Plan["Planning agents (LLM: Claude / Gemini / OpenAI-compatible / local Qwen3-VL via Ollama;<br/>strict JSON + validation + retries + code repairs)"]
         W1["✎ Writer · beat sheet"] --> W2["✎ Writer · page plan<br/>(manga pacing rules)"]
         W2 --> D["🎬 Director · layout + shot/angle per panel<br/>(house rules enforced in code)"]
         D --> CD["☺ Character Designer · bible<br/>(fixed visual tags, seeds)"]
     end
-    CD --> SH["Reference sheets<br/>turnaround + 5 expressions → face-based crops"]
+    CD --> SH["Reference sheets<br/>turnaround + expressions → YOLO face crops"]
     SH --> AP{{"⏸ Cast approval (you)<br/>edit · new seed · lock look · train LoRA"}}
     AP --> PB["Prompt builder<br/>tags + trigger words + series style"]
     PB --> SB["▤ Storyboard · fast rough → DWPose pose / line art"]
     subgraph Loop["Quality loop, per panel (max 3 attempts, per-job budgets)"]
-        AR["🖌 Artist · SDXL + IP-Adapter refs<br/>+ ControlNet guide + character LoRA"] --> CL["≈ CLIP likeness vs references"]
-        CL --> ED["🔍 Editor (vision LLM) · 9 criteria 1–5<br/>+ problems + concrete fix"]
+        AR["🖌 Artist · SDXL + IP-Adapter refs (per-character regions)<br/>+ ControlNet guide + character LoRA"] --> CL["≈ CLIP likeness vs references<br/>+ drawn-panel-border check"]
+        CL --> ED["🔍 Editor (vision LLM) · 10 criteria 1–5 incl. no drawn text<br/>+ problems + concrete fix / text regions"]
         ED --> Q{"combined ≥ threshold<br/>and no criterion ≤ 2?"}
-        Q -- "no: apply the fix" --> AR
+        Q -- "no: apply the fix<br/>(or inpaint only the drawn text)" --> AR
     end
     SB --> AR
-    Q -- "yes / limits hit → best attempt<br/>(marked 'needs review')" --> LT["💬 Letterer · face detection,<br/>reading order, tails to speakers"]
+    Q -- "yes / limits hit → best attempt<br/>(marked 'needs review')" --> LT["💬 Letterer · YOLO faces, reading order,<br/>tails to speakers, split long text, clip to panel"]
     LT --> LY["Layout · pages from editable layers"]
     LY --> EX["⇩ Export · PNG · PDF · CBZ · webtoon"]
     EX --> SM["✎ Writer · story so far → series memory"]
@@ -160,11 +160,18 @@ never logged).
 | LLM 1 | Anthropic Claude (structured outputs, vision) | `ANTHROPIC_API_KEY` |
 | LLM 2 | Google Gemini (JSON-schema mode, vision) | `GEMINI_API_KEY` |
 | LLM 3 | Any OpenAI-compatible server (vision models for the Editor) | `OPENAI_BASE_URL` + `OPENAI_API_KEY` |
+| LLM 4 | **Local, free: Ollama** (native API, schema-constrained JSON). Tested with Qwen3-VL 8B Instruct on the 8 GB GPU | `OLLAMA_URL` + `OLLAMA_MODEL` |
 | LLM – | Mock (deterministic, offline; a simulated Editor) | nothing |
 | Images | ComfyUI (auto-detected at `COMFYUI_URL`) | see SETUP_COMFYUI.md |
 | Images – | Mock (placeholder art) | nothing |
 
-The Editor needs a **vision-capable** model (Claude, Gemini, GPT-4o-class). Token use and cost are
+Local LLM in one minute: `python scripts/tasks.py ollama` starts a project-local Ollama on :11435
+(models stored in `tools/ollama/`), then `OLLAMA_HOST=127.0.0.1:11435 ollama pull qwen3-vl:8b-instruct`
+and set `OLLAMA_URL=http://127.0.0.1:11435`, `OLLAMA_MODEL=qwen3-vl:8b-instruct` in `.env`. Use the
+*instruct* tag: the default `qwen3-vl:8b` is a "thinking" model that reasons for minutes before answering.
+On an 8 GB card the LLM and SDXL take turns (the loop unloads one before the other runs).
+
+The Editor needs a **vision-capable** model (Claude, Gemini, GPT-4o-class, Qwen3-VL). Token use and cost are
 counted per job; the Quality loop shows the budget meters. See PROGRESS.md for measured times and
 the estimated cost per page.
 
@@ -181,6 +188,12 @@ cd backend
 .venv/Scripts/python -m app.tools.comfy_check --generate  # one real test panel
 .venv/Scripts/python -m app.tools.bench                   # time + peak VRAM of every workflow
 ```
+
+## Docker
+
+`docker compose up --build` runs the backend and frontend (ComfyUI and Ollama stay on the host, see the
+comments in `docker-compose.yml`). **Untested:** Docker isn't installed on the machine this project was
+built on, so the compose file and Dockerfiles have never been run.
 
 ## Tests
 
@@ -207,6 +220,8 @@ LoRA one also needs sd-scripts). `scripts/ui_smoke.py` drives the editor in a re
 | GET | `/api/trainings/{id}` (+ POST `/cancel`) · `/api/training/info` | training progress + logs |
 | GET / PATCH / POST | `/api/series` · `/api/series/{pid}` · `/api/series/{pid}/chapters` | series |
 | GET / POST | `/api/demo` | demo mode |
+| POST | `/api/jobs/{id}/cancel` · `/resume` | stop a queued/running job; continue a stopped one |
+| GET | `/api/selfcheck` | what works on this machine (LLM, ComfyUI + nodes, LoRAs, GPU, trainer, face detector) |
 | GET | `/api/layouts`, `/api/samples`, `/api/projects`, `/api/health`, `/files/{id}/...` | misc |
 
 ## Project layout
@@ -217,14 +232,14 @@ backend/app/agents/     writer, director, character designer, editor, revision, 
 backend/app/training/   LoRA dataset + kohya command + background trainer
 backend/app/vision/     CLIP consistency score, anime face detection (+ cascade model)
 backend/app/comfy/      ComfyUI client and workflow injection (IP-Adapter, ControlNet, LoRA)
-backend/app/providers/  LLM (anthropic, gemini, openai-compatible, mock) + image (comfyui, hosted, mock)
+backend/app/providers/  LLM (anthropic, gemini, openai-compatible, ollama, mock) + image (comfyui, hosted, mock)
 backend/app/pipeline/   layout templates, lettering layers, masks, exports
 backend/workflows/      ComfyUI workflow templates (txt2img, IP-Adapter, inpaint, preprocessors)
 backend/assets/fonts/   Comic Neue + Bangers (OFL)
 frontend/               Next.js: landing, series, job (progress, timeline + quality loop, cast, read, edit)
 samples/                stories, demo bundle, outputs, benchmarks
 comfyui/, tools/        local ComfyUI and sd-scripts installs (git-ignored)
-PHASE_3_5_PLAN.md · PROGRESS.md · DECISIONS.md · SETUP_COMFYUI.md · CLOUD_TRAINING.md
+PHASE_6_PLAN.md · PROGRESS.md · DECISIONS.md · SETUP_COMFYUI.md · CLOUD_TRAINING.md · DEMO_SCRIPT.md
 ```
 
 ## AI glossary
@@ -247,3 +262,31 @@ PHASE_3_5_PLAN.md · PROGRESS.md · DECISIONS.md · SETUP_COMFYUI.md · CLOUD_TR
   measures how alike two pictures look.
 - **Face detection (cascade)**: a fast classic detector that slides a window over the image and runs
   cheap pattern tests trained on anime faces.
+
+## What I learned
+
+*(Skeleton for the author to fill in. The prompts in italics point at concrete things from this project.)*
+
+### About building with LLM agents
+- *Structured output is the contract between agents: what changed when every answer had to pass a Pydantic schema?*
+- *Small local models fail differently from frontier models (empty lists, ALL CAPS, ignoring page limits).
+  Which problems were better solved by re-asking the model, and which by repairing the answer in code?*
+- *"The LLM proposes, code decides": examples where a code rule beat a prompt instruction.*
+
+### About image generation
+- *Why the style tag `comic panel` produced fake text and mini-panel layouts in 7 of 8 images, and how a
+  measured A/B test changed the prompt.*
+- *Keeping a character consistent: bible tags → reference sheets → IP-Adapter → regional masks → LoRA. What did
+  each step fix, and what did it not?*
+- *Models default to drawing girls; a missing `1boy` tag broke a whole run. Other hidden defaults I hit.*
+
+### About evaluation
+- *A vision-LLM Editor + CLIP vs. my own eyes: where did they agree, where not?*
+- *Measuring before trusting: face detection 20% → 90%, drawn text 7/8 → 0/8.*
+
+### About engineering on an 8 GB laptop
+- *One model on the GPU at a time: LLM and SDXL taking turns; VRAM numbers per workflow.*
+- *What battery mode did to run times (~5×), and why long jobs need resume, cancel and SQLite-backed status.*
+
+### What I would do next
+- *…*

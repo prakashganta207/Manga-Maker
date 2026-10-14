@@ -91,11 +91,14 @@ def trigger_word(character: CharacterEntry) -> str:
 class Sample:
     source: Path
     caption: str
+    flip: bool = False                      # mirrored copy (data augmentation)
+    crop: tuple[int, int, int, int] | None = None   # (left, top, right, bottom) of the source to use
 
 
 def caption(character: CharacterEntry, detail: str) -> str:
     """Trigger word + the fixed bible tags + what this picture shows + the style."""
-    return ", ".join([trigger_word(character), character.tag_prompt(), detail, "monochrome, greyscale, manga"])
+    parts = [trigger_word(character), character.figure_tag(), character.tag_prompt(), detail, "monochrome, greyscale, manga"]
+    return ", ".join(p for p in parts if p)
 
 
 def collect_samples(project: MangaProject, character: CharacterEntry, job_dir: Path, max_panels: int = 6) -> list[Sample]:
@@ -103,7 +106,23 @@ def collect_samples(project: MangaProject, character: CharacterEntry, job_dir: P
     sheets = character.sheets
     for view, rel in sheets.views.items():
         samples.append(Sample(job_dir / rel, caption(character, f"{view} view, full body, simple background")))
-    for expression, rel in sheets.expression_refs.items():
+        # Mirrored views: same character, new pixels (cheap augmentation for a tiny dataset).
+        samples.append(Sample(job_dir / rel, caption(character, f"{view} view, full body, simple background"),
+                              flip=True))
+    front = job_dir / sheets.views["front"] if "front" in sheets.views else None
+    if front is not None and front.exists():
+        from ..vision.faces import detect_faces
+        with Image.open(front) as img:
+            faces = detect_faces(img)
+            if faces:   # a head-and-shoulders portrait cut from the front view: the face up close
+                f = faces[0]
+                box = (max(0, f.x - f.w), max(0, f.y - f.h // 2), min(img.width, f.x + 2 * f.w),
+                       min(img.height, f.y + int(2.6 * f.h)))
+                samples.append(Sample(front, caption(character, "portrait, face focus, simple background"), crop=box))
+    from ..agents.prompt_builder import USE_EXPRESSION_REFS
+    # Expression crops only when trusted (REFERENCE_EXPRESSIONS=on): on real runs the expression sheet often
+    # holds several different people, and training on them would teach the LoRA the wrong face.
+    for expression, rel in (sheets.expression_refs.items() if USE_EXPRESSION_REFS else []):
         samples.append(Sample(job_dir / rel, caption(character, f"{expression} expression, portrait, simple background")))
     # Accepted solo panels that clearly look like the character add poses and angles the sheets lack.
     prompts = {(s.page, s.panel): s for s in project.prompts}
@@ -129,6 +148,10 @@ def build_dataset(samples: list[Sample], out_dir: Path, character: CharacterEntr
     for index, sample in enumerate(samples, start=1):
         with Image.open(sample.source) as img:
             img = img.convert("RGB")
+            if sample.crop:
+                img = img.crop(sample.crop)
+            if sample.flip:
+                img = ImageOps.mirror(img)
             img.thumbnail((resolution * 2, resolution * 2))           # keep files small; bucketing resizes
             img = ImageOps.pad(img, (max(img.size), max(img.size)), color="white") if min(img.size) < 256 else img
             img.save(folder / f"img_{index:02d}.png")

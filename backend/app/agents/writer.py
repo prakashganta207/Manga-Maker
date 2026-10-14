@@ -188,6 +188,29 @@ def visible_characters(panel, known: list[str]) -> list[str]:
     return found[:4]
 
 
+MAX_SFX_PER_PANEL = 2
+
+
+def trim_sfx(plan: PagePlan) -> list[str]:
+    """Real models sprinkle sound effects everywhere and repeat them ("HORN", "WHOOSH" twice on one page).
+    Keep each sound once per page and at most two per panel: fewer, louder effects read better."""
+    notes = []
+    for page in plan.pages:
+        seen: set[str] = set()
+        for panel in page.panels:
+            kept = []
+            for sfx in panel.sfx:
+                key = sfx.replace(" ", "").upper()
+                if key in seen or len(kept) >= MAX_SFX_PER_PANEL:
+                    continue
+                seen.add(key)
+                kept.append(sfx)
+            if kept != panel.sfx:
+                notes.append(f"page {page.page_number} panel {panel.panel_number}: sfx {panel.sfx} -> {kept}")
+                panel.sfx = kept
+    return notes
+
+
 def repack_pages(plan: PagePlan, max_pages: int, max_panels: int) -> list[str]:
     """Real models sometimes ignore the page limit (Qwen3-VL wrote 5, then 3 pages for a 2-page budget, three
     times in a row). Re-flowing the panels in story order into the allowed pages is exact and free, so code
@@ -232,6 +255,7 @@ def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str
                         max_pages: int | None = None, max_panels: int = 6) -> list[str]:
     """Small fixes done in code instead of another LLM round-trip. Returns notes."""
     notes: list[str] = repack_pages(plan, max_pages, max_panels) if max_pages else []
+    notes += trim_sfx(plan)
     known = [c.name for c in sheet.characters]
     canonical = {c.name.lower(): c.name for c in sheet.characters} | {NARRATOR.lower(): NARRATOR}
     for page in plan.pages:

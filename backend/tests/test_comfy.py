@@ -253,3 +253,23 @@ def test_region_split_follows_the_storyboard_figures(tmp_path):
     assert region_split(p, 1, 2) == 0.5                                     # no rough -> the middle
     left, _ = (Image.open(x) for x in region_masks(200, 50, tmp_path, split=0.3))
     assert left.getpixel((40, 10)) == 255 and left.getpixel((100, 10)) == 0
+
+
+def test_a_stuck_controlnet_panel_is_retried_without_controlnet(tmp_path, monkeypatch):
+    from app.providers.base import ProviderError
+    fake = FakeComfy()
+    provider = make_provider(fake, output_dir=tmp_path)
+    calls = []
+
+    def run(workflow, timeout=None):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise ProviderError("ComfyUI timed out after 360s")
+        return Image.new("RGB", (64, 64))
+
+    monkeypatch.setattr(provider.comfy, "run", run)
+    monkeypatch.setattr(provider.comfy, "free", lambda: None)
+    control = ref_file(tmp_path, "pose.png")
+    provider.generate(ImageRequest(prompt="p", control_image=control))
+    assert calls[0] == 360 and calls[1] is None
+    assert "too slow" in provider.last_info["fallback"]

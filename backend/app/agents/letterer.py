@@ -377,12 +377,49 @@ def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images
                                   panel=panel.panel_number, kind="sfx", text=text, x=(box.x - inner.x) / inner.w,
                                   y=(box.y - inner.y) / inner.h, w=box.w / inner.w, h=box.h / inner.h,
                                   font_size=size, order=len(bubbles)))
+        ctx.notes.extend(clear_tails([b for b in bubbles if b.panel == panel.panel_number], inner))
         detected = sum(1 for f in faces if f.detected)
         notes.append(f"p{page.page_number}·{panel.panel_number}: {detected} face(s) detected"
                      + ("" if detected else f" (using {len(faces)} estimated)")
                      + f", {sum(1 for b in bubbles if b.panel == panel.panel_number)} layer(s)")
         notes.extend(ctx.notes)
     return PageLettering(page=page.page_number, bubbles=bubbles, faces=faces_by_panel), notes
+
+
+def _tail_hits(start: tuple[float, float], tip: tuple[float, float], boxes: list[Rect]) -> bool:
+    for k in range(1, 20):                               # sample points along the tail
+        x = start[0] + (tip[0] - start[0]) * k / 20
+        y = start[1] + (tip[1] - start[1]) * k / 20
+        if any(b.x <= x <= b.right and b.y <= y <= b.bottom for b in boxes):
+            return True
+    return False
+
+
+def clear_tails(bubbles: list[Bubble], inner: Rect) -> list[str]:
+    """A tail drawn across another box reads as if that box were speaking (seen on a real page: a speech tail
+    through a narration caption). Shorten such tails until they are clear, or drop them."""
+    notes = []
+    rects = {b.id: Rect(round(inner.x + b.x * inner.w), round(inner.y + b.y * inner.h),
+                        round(b.w * inner.w), round(b.h * inner.h)) for b in bubbles}
+    for b in bubbles:
+        if b.tail is None:
+            continue
+        own = rects[b.id]
+        others = [r for k, r in rects.items() if k != b.id]
+        centre = (own.x + own.w / 2, own.y + own.h / 2)
+        tip = (inner.x + b.tail[0] * inner.w, inner.y + b.tail[1] * inner.h)
+        for scale in (1.0, 0.75, 0.55, 0.4):
+            t = (centre[0] + (tip[0] - centre[0]) * scale, centre[1] + (tip[1] - centre[1]) * scale)
+            inside_own = own.x <= t[0] <= own.right and own.y <= t[1] <= own.bottom
+            if not inside_own and not _tail_hits(centre, t, others):
+                if scale < 1.0:
+                    b.tail = ((t[0] - inner.x) / inner.w, (t[1] - inner.y) / inner.h)
+                    notes.append(f"panel {b.panel}: shortened a tail that crossed another box")
+                break
+        else:
+            b.tail = None
+            notes.append(f"panel {b.panel}: dropped a tail that crossed another box")
+    return notes
 
 
 def _visible(image: Image.Image | None, slot: Rect, inner: Rect) -> Image.Image | None:

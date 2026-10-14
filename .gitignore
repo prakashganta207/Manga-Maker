@@ -29,3 +29,6 @@ comfyui/
 tools/
 samples/integration_output/
 samples/benchmarks/
+
+# trained character LoRAs (large binaries; path + settings are recorded in samples/lora_comparison/results.json)
+*.safetensors

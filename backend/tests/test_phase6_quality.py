@@ -205,3 +205,24 @@ def test_held_props_are_not_permanent_tags():
     notes = drop_props(design)
     assert design.visual_tags.distinguishing_marks == "none" and design.visual_tags.accessories == "faded bandana"
     assert notes
+
+
+def test_tail_through_another_box_is_shortened_or_dropped():
+    from app.agents.letterer import clear_tails
+    inner = Rect(0, 0, 1000, 1000)
+    caption = Bubble(id="n", panel=1, kind="narration", text="c", x=0.1, y=0.5, w=0.3, h=0.1)
+    speech = Bubble(id="s", panel=1, kind="speech", text="I set it free", x=0.1, y=0.7, w=0.3, h=0.1,
+                    tail=(0.25, 0.4))                    # straight up through the caption
+    notes = clear_tails([caption, speech], inner)
+    assert notes and (speech.tail is None or speech.tail[1] > 0.6)
+
+
+def test_repeated_sound_effects_are_trimmed():
+    from app.agents.schemas import PagePlan
+    from app.agents.writer import trim_sfx
+    panel = lambda n, sfx: {"panel_number": n, "beat": 1, "purpose": "p", "size": "medium", "action": "a",
+                            "setting": "s", "emotion": "calm", "sfx": sfx}
+    plan = PagePlan.model_validate({"pages": [{"page_number": 1, "panels": [
+        panel(1, ["HORN"]), panel(2, ["WHOOSH", "CLUNK", "CRACKLE"]), panel(3, ["HORN", "WHOOSH"])]}]})
+    assert trim_sfx(plan)
+    assert [p.sfx for p in plan.pages[0].panels] == [["HORN"], ["WHOOSH", "CLUNK"], []]

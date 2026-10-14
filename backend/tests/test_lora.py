@@ -27,7 +27,9 @@ def test_dataset_and_captions(done, tmp_path_factory):
     project, job_dir = done
     character = project.characters[0]
     samples = collect_samples(project, character, job_dir)
-    assert len(samples) >= 8                                    # 3 views + 5 expressions (+ solo panels)
+    # 3 views + 3 mirrored views (+ a face crop when a face is found, + solo panels). Expression crops are
+    # left out by default (REFERENCE_EXPRESSIONS=off): real expression sheets mixed in other people.
+    assert len(samples) >= 6 and sum(s.flip for s in samples) == 3
     first = samples[0].caption
     assert first.startswith(trigger_word(character) + ", ") and character.tag_prompt() in first
     out = tmp_path_factory.mktemp("lora")
@@ -111,7 +113,7 @@ def test_train_endpoint_with_mock_trainer(settings, story):
         assert state["status"] == "done", state
         assert state["progress"] == 1.0 and any("mock" in line for line in state["log_tail"])
         lora = next(c for c in client.get("/api/jobs/tr/project").json()["characters"] if c["name"] == name)["lora"]
-        assert lora["status"] == "ready" and lora["trainer"] == "mock" and lora["dataset_size"] >= 8
+        assert lora["status"] == "ready" and lora["trainer"] == "mock" and lora["dataset_size"] >= 6
         assert lora["before"] is not None and lora["after"] is not None
         assert len(lora["eval_images"]["before"]) == 2
         assert client.get("/api/jobs/tr/trainings").json()[0]["id"] == tid
