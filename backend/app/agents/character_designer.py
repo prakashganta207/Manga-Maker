@@ -39,6 +39,8 @@ Rules:
   appear everywhere.
 - sex: "male" or "female" as the story implies (he / she, boy / girl); "unspecified" only if it never says.
   Image models draw girls by default, so this decides whether a character is drawn as a boy.
+- species: "human", or the animal in one word for animal characters (e.g. "cat", "dog"). Their visual_tags
+  describe the animal (fur, markings, collar), never human clothes or hair.
 - description: 1-3 sentences, the canonical look.
 - age_range, body_type, personality: short phrases. expression_range: the expressions this character
   shows in the story (e.g. neutral, happy, angry, sad, surprised).

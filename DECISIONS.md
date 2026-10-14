@@ -355,3 +355,7 @@ reasonable option; change freely.
     effects are kept once per page and at most two per panel (the model repeated "HORN", "WHOOSH").
 89. **Long real runs wait for an idle GPU** (`scripts/wait_gpu_idle.py`): the laptop is shared with the user's
     own programs, and a game on the GPU made SDXL ~80× slower (163 s per step).
+90. **Animal characters have a `species` in the bible** (default "human"). The comedy story's cat had none, so the
+    image model drew a person, and in panels a cat-eared, whiskered Riku. Animals get `<species>, animal focus`
+    instead of 1boy/1girl and don't count toward "solo" / "two people". Brackets in model-written tags
+    ("fur (not hair)") are stripped: they are weight syntax in prompts and broke the regional lookup.

@@ -88,6 +88,14 @@ def greyscale_tags(text: str) -> str:
                   flags=re.IGNORECASE)
 
 
+def count_tags(present: list[CharacterEntry]) -> str:
+    """'solo' / 'two people' counts humans only; animals are named by their species tag in their group."""
+    humans = sum(1 for c in present if not c.is_animal())
+    if humans == 0 and present:
+        return "no humans"
+    return COUNT_TAGS.get(humans, "group of people")
+
+
 def expression_for(emotion: str) -> str:
     e = emotion.lower()
     for expression, words in EXPRESSION_WORDS.items():
@@ -123,7 +131,7 @@ def build_prompt(panel: PlannedPanel, direction: DirectedPanel,
     expression = expression_for(panel.emotion)
     # Series art style (e.g. "heavy shadows, thick lines") right after the base style, so every chapter matches.
     parts = [STYLE_PREFIX, style_tags.strip(", "), SHOT_TAGS[direction.shot], ANGLE_TAGS[direction.angle],
-             COUNT_TAGS.get(len(present), "group of people")]
+             count_tags(present)]
     for character in present:
         # The fixed tags, exactly as written in the bible (+ this panel's expression).
         face = EXPRESSION_TAGS[expression] if direction.shot != "establishing" else ""

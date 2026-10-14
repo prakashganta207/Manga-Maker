@@ -306,7 +306,7 @@ def build_character_bible(beat_sheet: dict) -> dict[str, Any]:
         body = _BODY[_stable_index(name, len(_BODY), "body")]
         age = _AGES[_stable_index(name, len(_AGES), "age")]
         characters.append({
-            "name": name, "role": c["role"], "sex": "unspecified", "age_range": age, "body_type": body,
+            "name": name, "role": c["role"], "sex": "unspecified", "species": "human", "age_range": age, "body_type": body,
             "description": f"{name} is a {body} character in their {age}, with {tags['hair']}, "
                            f"{tags['eyes']} and {tags['outfit']}.",
             "visual_tags": tags,

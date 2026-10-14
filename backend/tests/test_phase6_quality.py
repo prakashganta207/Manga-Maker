@@ -232,3 +232,15 @@ def test_brackets_in_bible_tags_never_reach_the_prompt():
     tags = VisualTags(hair="short fluffy orange fur (not hair)", eyes="round eyes", outfit="collar [red]")
     assert "(" not in tags.as_prompt() and "[" not in tags.as_prompt()
     assert "fur not hair" in tags.as_prompt()
+
+
+def test_animal_characters_are_drawn_as_animals():
+    from app.agents.prompt_builder import count_tags
+    from app.agents.state import CharacterEntry
+    base = dict(role="r", age_range="a", body_type="b", description="d", personality="p",
+                visual_tags=VisualTags(hair="h", eyes="e", outfit="o"))
+    cat = CharacterEntry(name="Mochi", sex="unspecified", species="Cat", **base)
+    boy = CharacterEntry(name="Riku", sex="male", **base)
+    assert cat.figure_tag().startswith("cat, animal") and boy.figure_tag() == "1boy"
+    assert count_tags([boy, cat]) == "solo" and count_tags([cat]) == "no humans"
+    assert CharacterEntry.model_validate({"name": "x", **base}).species == "human"   # older bibles

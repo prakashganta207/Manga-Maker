@@ -197,6 +197,9 @@ class CharacterDesign(BaseModel):
     # Anime image models draw a girl unless told otherwise, so the bible records it ("1boy" / "1girl").
     sex: Literal["male", "female", "unspecified"] = Field(
         description="male / female as the story implies (he/she); unspecified only if the story never says")
+    # Same problem for animals: without "cat" the image model draws a person (or a cat-eared hybrid).
+    species: str = Field(default="human", max_length=30,
+                         description='"human", or the animal in one word for animal characters (e.g. "cat")')
     age_range: str = Field(min_length=1, max_length=30, description="e.g. 'mid teens', 'late 30s'")
     body_type: str = Field(min_length=1, max_length=60)
     description: str = Field(min_length=1, max_length=400, description="Canonical visual description")
@@ -212,8 +215,13 @@ class CharacterDesign(BaseModel):
             data = {**data, "sex": "unspecified"}
         return data
 
+    def is_animal(self) -> bool:
+        return (self.species or "human").strip().lower() not in ("human", "person", "man", "woman", "boy", "girl", "")
+
     def figure_tag(self) -> str:
-        """The booru tag that tells the image model who to draw."""
+        """The booru tag that tells the image model who / what to draw."""
+        if self.is_animal():
+            return f"{self.species.strip().lower()}, animal focus"
         return {"male": "1boy", "female": "1girl"}.get(self.sex, "")
 
 

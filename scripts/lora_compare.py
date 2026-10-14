@@ -56,6 +56,7 @@ def main() -> int:
     args = parser.parse_args()
 
     settings = Settings.from_env()
+    args.work = args.work.resolve()
     settings.output_dir = args.work
     if args.work.exists():
         shutil.rmtree(args.work)

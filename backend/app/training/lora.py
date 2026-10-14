@@ -162,6 +162,9 @@ def build_dataset(samples: list[Sample], out_dir: Path, character: CharacterEntr
 # ----------------------------------------------------------------------------- kohya command
 def training_args(settings: Settings, dataset: Path, output_dir: Path, name: str, model: Path) -> list[str]:
     """sdxl_train_network.py arguments tuned for an 8 GB GPU."""
+    # Absolute paths: kohya runs with its own folder as the working directory, so a relative dataset
+    # path finds "0 train images" (happened with a relative --work folder).
+    dataset, output_dir = Path(dataset).resolve(), Path(output_dir).resolve()
     return [
         "sdxl_train_network.py",
         f"--pretrained_model_name_or_path={model}",
