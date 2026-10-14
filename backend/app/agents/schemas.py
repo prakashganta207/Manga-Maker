@@ -9,6 +9,7 @@ outputs (e.g. "is this character in the beat sheet?") live in the agents.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -184,7 +185,10 @@ class VisualTags(BaseModel):
         for extra in (self.accessories, self.distinguishing_marks):
             if extra and extra.strip().lower() not in ("none", "n/a", "-"):
                 parts.append(extra)
-        return ", ".join(p.strip() for p in parts if p.strip())
+        # Brackets are prompt syntax for diffusion models ("(tag:1.2)" = weight), so a model-written
+        # "fur (not hair)" must not reach the prompt as brackets.
+        clean = [re.sub(r"\s+", " ", re.sub(r"[()\[\]{}]", " ", p)).strip(" ,") for p in parts]
+        return ", ".join(p for p in clean if p)
 
 
 class CharacterDesign(BaseModel):

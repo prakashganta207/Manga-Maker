@@ -226,3 +226,9 @@ def test_repeated_sound_effects_are_trimmed():
         panel(1, ["HORN"]), panel(2, ["WHOOSH", "CLUNK", "CRACKLE"]), panel(3, ["HORN", "WHOOSH"])]}]})
     assert trim_sfx(plan)
     assert [p.sfx for p in plan.pages[0].panels] == [["HORN"], ["WHOOSH", "CLUNK"], []]
+
+
+def test_brackets_in_bible_tags_never_reach_the_prompt():
+    tags = VisualTags(hair="short fluffy orange fur (not hair)", eyes="round eyes", outfit="collar [red]")
+    assert "(" not in tags.as_prompt() and "[" not in tags.as_prompt()
+    assert "fur not hair" in tags.as_prompt()

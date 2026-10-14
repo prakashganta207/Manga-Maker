@@ -13,7 +13,44 @@ sends weak panels back for a redraw. A **Letterer** places the speech bubbles aw
 Finally you can edit everything on a canvas and export PNG, PDF, CBZ or a vertical webtoon.
 Chapters of a series share the cast, the art style and a running "story so far".
 
-![A page from the real pipeline (ComfyUI + Animagine XL on an 8 GB laptop GPU)](samples/output/rooftop_series/rooftop-ch1/pages/rtl/page_01.png)
+![A page from the real pipeline (local Qwen3-VL 8B + Animagine XL on an 8 GB laptop GPU)](samples/output/rooftop_series/rooftop-ch1/pages/rtl/page_01.png)
+
+## Real results (everything local on an RTX 4060 Laptop, 8 GB)
+
+**Mock → first real run → Phase 6.** Same story, page 1. The first real run showed what mocks hide: the image
+model drew fake Japanese text and whole mini-page layouts, captions were cut with "...", characters looked alike.
+Phase 6 fixed each one with a measured change (prompt A/B, a vision Editor criterion, code checks, contrast rules).
+
+![Mock vs first real run vs Phase 6](samples/screenshots/mock_vs_real.png)
+
+**The quality loop on a real panel.** The vision Editor (Qwen3-VL 8B, running locally) grades every panel on 10
+criteria, lists concrete problems and a machine-applicable fix; code decides pass/fail and redraws.
+
+![Attempt 1 rejected vs attempt 2 accepted](samples/screenshots/quality_loop_real.png)
+
+*Honest note: an 8B vision model is a useful but imperfect Editor. Here it was right that Aya was off-model, but
+"short hair" overstates it; see "What I learned".*
+
+### Measured performance
+
+| What | Time | Peak VRAM |
+|---|---|---|
+| Writer beat sheet / page plan (Qwen3-VL 8B, Ollama) | 15-20 s / 30-45 s | ~5.6 GB (LLM) |
+| Director, Character Designer | 12-35 s each | |
+| Editor review (vision, 2-3 images) | 31-38 s average | |
+| Character sheets (turnaround + expressions, per character) | ~25 s each | ~7.0 GB |
+| Storyboard (8 roughs + pose / line art) | 4.5-6 min per story | ~7.0 GB |
+| Panel, 1 reference + ControlNet | 76-181 s per attempt | ~6.8 GB |
+| Panel, 2 references + regions + ControlNet | 86-113 s per attempt | ~6.8 GB |
+| Lettering (YOLO faces + placement), 2 pages | 11-13 s (CPU) | 0 |
+| **A 2-page story, 7-8 panels, everything real** | **~50 min, ~1950 GPU-seconds** | |
+| LLM tokens per page / cost | ~35k in + 4k out / $0 local (≈ $0.20 with Claude Opus 5.5) | |
+
+| Quality measurement | Before | After |
+|---|---|---|
+| Panels with drawn text / fake bubbles / mini-panels (8 real prompts) | 7 / 8 | 0 / 8 |
+| Faces found on 13 real panels (20 faces) | 4 (cascade) | 18 (YOLO) |
+| Action story panel 1 (real Editor) | 3 rejected attempts (drawn as a girl) | accepted first try (0.96) |
 
 ## Quick start
 
