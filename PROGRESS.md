@@ -1,5 +1,120 @@
 # Progress
 
+## Phase 6 (make it real, fix real-output quality, portfolio polish)
+
+Plan: PHASE_6_PLAN.md. Test command: `python scripts/tasks.py test` (mock mode, no GPU/keys, offline).
+Real runs: `python scripts/tasks.py comfyui` + `python scripts/tasks.py ollama`, `.env` with
+`OLLAMA_URL=http://127.0.0.1:11435`, `OLLAMA_MODEL=qwen3-vl:8b-instruct`.
+
+### Needs the user
+- **Keep the laptop on AC power for real runs.** For a while on 2026-10-14 it ran on battery: SDXL took
+  **~250 s per panel instead of ~51-110 s** and the LLM **8.7 instead of ~30 tokens/s**; a long run on battery
+  would also drain it mid-run. (It was plugged back in and the real runs below were made on AC.)
+- **Optional: a cloud LLM key** (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENAI_*` in `.env`). There is no key on
+  this machine, so the "real LLM" is the local Qwen3-VL 8B through Ollama (DECISIONS #72). It works end to end, but
+  a frontier model would write better scripts and be a sharper Editor. `LLM_PROVIDER=auto` prefers a key if set.
+- Nothing is blocked by Windows security now: the scipy DLL blocked by Application Control on 2026-10-07 loads
+  again (ComfyUI starts, `comfyui_controlnet_aux` imports), so no reinstall was needed.
+- **A game was using the GPU** (Uncharted: Legacy of Thieves, `u4.exe`, 99% GPU, 86 °C) at ~02:00 on
+  2026-10-15: SDXL slowed to 163 s per step and the comedy run timed out twice. The remaining GPU runs wait for an
+  idle GPU (`scripts/wait_gpu_idle.py`); nothing was closed or changed.
+- Docker isn't installed, so `docker-compose.yml` is still untested (noted in README).
+
+### Step 0: health check (2026-10-14)
+256 passed / 9 skipped. No `.env`, no LLM key. Ollama 0.40.3 installed. ComfyUI starts (~2 min) with IP-Adapter,
+ControlNet union, DWPose and line-art preprocessors ready. Details in PHASE_6_PLAN.md.
+
+### M1: real LLM runs (done)
+All three samples ran fully real: Qwen3-VL 8B Instruct (Ollama, local) for every agent incl. the vision Editor and
+the series summary, Animagine XL 3.1 in ComfyUI with storyboard + ControlNet + IP-Adapter (+ regions).
+Outputs (not committed, `samples/integration_output/p6/`): `real_action`, `real_drama_last_lighthouse`,
+`real_comedy_cat_cafe`.
+
+| Story | Title (from the Writer) | Panels | Accepted / needs review | Editor reviews | Redraws | GPU s | LLM tokens in / out | Wall time |
+|---|---|---|---|---|---|---|---|---|
+| action | The Silver Box | 7 | 5 / 2 | 12 | 5 | 1948 | 79.6k / 7.8k | ~50 min |
+| drama | The Light Is Yours | 8 | 6 / 2 | 12 | 4 | 1959 | 59.6k / 6.9k | ~50 min |
+| comedy | The Cake and the Cat | 8 planned | pending | | | | | text agents done; panels interrupted twice (see Known issues) |
+
+- **Cost per page**: local = $0. Tokens per page ≈ 30-40k in / 3.5-4k out (90% of the input is the Editor: each
+  review sends 2-3 images + the spec, ~6k tokens). At Claude Opus 5.5 prices ($4 / $20 per MTok) that would be
+  **≈ $0.20-0.24 per page**; at Gemini 2.5 Flash ≈ $0.02.
+- **Every agent returned schema-valid output from the real model** (Writer passes 1 + 2, Director, Character
+  Designer, Editor with vision, series summary; Letterer is code; the Panel Revision agent is covered by
+  the M4 editor run). Schema-constrained decoding (Ollama `format`) meant **no JSON parsing failures at all**; every
+  failure was a content/rule problem. What the real model got wrong, and the fix (all in code, DECISIONS #74, #83):
+  - panel `characters` empty on almost every panel (both qwen2.5 and Qwen3-VL) → filled from action/dialogue;
+  - ALL-CAPS actions (qwen2.5) → sentence case;
+  - 5 / 3 / 4 pages for a 2-page budget, three attempts in a row → panels re-flowed into the allowed pages;
+  - Director: wrong-size layouts, 3 of 4 panels directed (3 attempts) → soft check + code repair;
+  - a new "setting" every panel → establishing shot everywhere → same-place comparison (6 → 3);
+  - a story prop ("silver box clutched to chest") as a permanent bible tag → removed;
+  - no gender in the bible → the image model drew Kenji as a girl with twin-tails; the real Editor rejected him 3×
+    → `sex` field + `1boy`/`1girl` tags; and the expression sheet drew 5 different people → front-view references.
+  After these fixes panel 1 of the action story went from 3 rejected attempts to **accepted first try (0.96)**.
+- **Title**: comes from the Writer ("The Silver Box", "The Light Is Yours", "The Cake and the Cat"); the mock
+  writer now also derives one from the story ("The Silver Box", "The Light", "The Cake") instead of "<NAME>'S STORY".
+
+### M2: real-output quality problems (done, each with tests)
+1. **Drawn text**: A/B on 4 real panel prompts × 2 seeds: old prefix `manga, comic panel` → Japanese text, fake
+   bubbles or mini-panel layouts in **7 of 8**; new prefix + no-text/no-frame negatives → **0 of 8**. Editor criterion
+   `no_text` + `text_regions` → the next attempt inpaints only those boxes; code check for drawn gutters (5 of the 7
+   bad images caught, 0 false hits, ~0.03 s). In the three real stories (23 panels) no drawn text reached a page.
+2. **Narration "..."**: came from the mock writer. Real captions are the Writer's own (e.g. "Midnight. The city never
+   sleeps."), ≤ 20 words asked; the Letterer splits long text into boxes, the renderer shrinks then grows the box.
+3. **Bubbles across borders**: ink clipped to the panel unless `breaks_panel` (editor checkbox, ≤ 15% out); bubbles
+   avoid gutters drawn inside the art; tails no longer cross other boxes (shortened or dropped).
+4. **Look-alike characters**: contrast rules (hair tone + shape, outfit, accessory) as a soft check + code fix,
+   `1boy`/`1girl`, Editor told each character's distinguishing features. Real bibles: Kenji short spiky jet-black /
+   dark hooded jacket vs Aya long platinum / white top; Hana long wavy jet-black vs Grandpa Isamu short white.
+5. **Face detection**: YOLO anime faces (deepghs `face_detect_v1.4_s`, MIT, ONNX on CPU), cascade fallback.
+   13 real panels, 20 faces counted by eye: **cascade 4/20 (20%) + 2 false boxes → YOLO 18/20 (90%), 0 false**.
+6. **Two-character panels**: regional IP-Adapter (`attn_mask`) + regional prompts, split point from the storyboard
+   rough's figures. Honest result: separation improves (the second figure gets its own look) but the model still
+   favours the first-listed character; 4 of the 5 "needs review" panels across the real runs are two-character panels.
+
+### M5 (done early, no GPU needed)
+Jobs in SQLite (`output/jobs.sqlite`; interrupted jobs resume once after a restart), cancel + resume endpoints and
+buttons, startup self-check (`GET /api/selfcheck`) + UI banner (LLM, ComfyUI + IP-Adapter / ControlNet / regional
+nodes, LoRAs, GPU VRAM, kohya, face detector, CLIP). Docker: not installed → untested (README).
+
+### Measurements (Phase 6, RTX 4060 Laptop 8 GB, on AC unless noted)
+| What | Result | Notes |
+|---|---|---|
+| Qwen3-VL 8B Instruct (Q4_K_M), Ollama | 15-35 s per text agent; Editor review 31-38 s avg | 6.3 GB incl. vision tower, 35/37 layers on GPU, 8k ctx, flash attention, q8 KV cache |
+| Same, on battery | 63-70 s for a beat sheet (8.7 tok/s) | |
+| Ollama VRAM | ~5.6 GB | SDXL is unloaded before each review and Ollama after it (they take turns) |
+| Panel, 1 ref + ControlNet | 76-181 s per attempt | incl. the model swap after an Editor review |
+| Panel, 2 refs + regional + ControlNet | 86-113 s (one 384 s, one stuck > 900 s) | VRAM overflow → now stopped after 6 min and redrawn without ControlNet |
+| 2-character panel, blended vs regional (no ControlNet) | peak 6567-6599 vs 6761-6844 MiB | +~200 MiB for masks + regional conditioning |
+| Storyboard (8 roughs + pose/line art) | 270-370 s per story | |
+| YOLO face detection (CPU) | 0.5-1 s per panel on AC, 2-4 s on battery | cascade 0.4-1.7 s |
+| Drawn-gutter check | ~0.03 s per panel | |
+| A full 2-page story (7-8 panels) | ~50 min, ~1950 GPU-seconds | 3 attempts max per panel |
+
+### M3: real character LoRA
+Pending (queued after the comedy run, waits for an idle GPU). The first attempt crashed while kohya loaded SDXL
+(0xC0000005) because the comedy run and ComfyUI were loading models at the same time on 16 GB RAM; the job now
+runs alone with ComfyUI freed and Ollama unloaded.
+
+### Next
+1. Comedy real run (resume), M3 LoRA (`scripts/lora_compare.py`), M4 final demo (`scripts/make_demo.py --train-lora`):
+   queued in `tools/gpu_chain.sh`, each waiting for an idle GPU.
+2. M4: review every final page, commit `samples/demo` + `samples/output/rooftop_series`.
+3. M6: README screenshots from the final demo; UI screenshots of the quality loop and editor.
+
+### Known issues
+- Two-character panels are the weak spot: 4 of the 5 "needs review" panels in the real runs; the model favours the
+  first-listed character and sometimes drops or merges the second one.
+- The 8B vision Editor sometimes claims problems that aren't there (e.g. "short hair" on a long-haired figure) and
+  writes sentences instead of tags in its fixes; its pass/fail still tracked visible problems well.
+- Ollama (5.6 GB) and SDXL (~6.6 GB peak) can't share 8 GB, so every Editor review swaps models (~10-20 s each).
+- Comedy panel 1.1 (2 references + regions + ControlNet) timed out twice while a game used the GPU.
+- Expression labels follow the sheet's reading order, which the model doesn't always respect; expression crops
+  are no longer used as references by default (DECISIONS #85).
+
+---
+
 ## Phase 3–5 (quality loop, interactive editor, pro features) — M1–M12 code done; real final run blocked
 
 Plan: PHASE_3_5_PLAN.md. Test command: `python scripts/tasks.py test` (mock mode, no GPU/keys).
