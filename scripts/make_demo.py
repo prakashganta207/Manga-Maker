@@ -93,6 +93,20 @@ def train_loras(settings: Settings, image) -> None:
     CastStore(settings.output_dir).save(project, job_dir)
 
 
+def reletter(settings: Settings, job_dir: Path) -> None:
+    """Plan the lettering again with the current Letterer (code only, no GPU) and re-export the chapter."""
+    from app.agents.pipeline import ensure_lettering, export_documents, render_pages
+    from app.agents.state import MangaProject
+
+    project = MangaProject.load(job_dir)
+    project.lettering = [pl for pl in project.lettering if pl.source == "edited"]   # keep hand edits
+    ensure_lettering(project, settings, job_dir)
+    render_pages(project, settings, job_dir)
+    export_documents(project, job_dir)
+    project.save(job_dir)
+    log(f"re-lettered {job_dir.name}")
+
+
 def slim_copy(source: Path, target: Path) -> None:
     """Copy a folder; PNGs re-saved as greyscale (manga is black and white anyway), heavy training
     files skipped."""
@@ -116,21 +130,27 @@ def main() -> int:
     parser.add_argument("--train-lora", action="store_true")
     parser.add_argument("--work", type=Path, default=ROOT / "backend" / "output" / "demo_build")
     parser.add_argument("--pages", type=int, default=2)
+    parser.add_argument("--bundle-only", action="store_true",
+                        help="don't draw: re-letter the finished chapters with the current Letterer and rebuild the bundle")
     args = parser.parse_args()
 
     settings = Settings.from_env()
     settings.output_dir = args.work
     settings.max_pages = args.pages
     settings.auto_approve = True
-    if (args.work / "projects").exists():
-        shutil.rmtree(args.work / "projects")
-    llm, image = get_llm_provider(settings), get_image_provider(settings)
-    log(f"providers: llm={llm.name} image={image.name}; work dir {args.work}")
-
-    run_chapter(settings, llm, image, *CHAPTERS[0])
-    if args.train_lora:
-        train_loras(settings, image)
-    run_chapter(settings, llm, image, *CHAPTERS[1])
+    if args.bundle_only:
+        llm, image = get_llm_provider(settings), get_image_provider(settings)
+        for job_id, _ in CHAPTERS:
+            reletter(settings, args.work / job_id)
+    else:
+        if (args.work / "projects").exists():
+            shutil.rmtree(args.work / "projects")
+        llm, image = get_llm_provider(settings), get_image_provider(settings)
+        log(f"providers: llm={llm.name} image={image.name}; work dir {args.work}")
+        run_chapter(settings, llm, image, *CHAPTERS[0])
+        if args.train_lora:
+            train_loras(settings, image)
+        run_chapter(settings, llm, image, *CHAPTERS[1])
 
     demo = ROOT / "samples" / "demo"
     for job_id, _ in CHAPTERS:
@@ -144,7 +164,7 @@ def main() -> int:
         "title": first.series_title or first.title,           # the Writer's title, not a made-up one
         "providers": {"llm": llm.name, "llm_model": getattr(llm, "model", ""), "image": image.name},
         "real": real,                                          # False = made with mock providers (placeholders)
-        "lora": args.train_lora,
+        "lora": args.train_lora or any((args.work / "projects" / PROJECT).rglob("*.safetensors")),
         "made_at": time.strftime("%Y-%m-%d %H:%M"),
     }, indent=2), encoding="utf-8")
     readable = ROOT / "samples" / "output" / "rooftop_series"

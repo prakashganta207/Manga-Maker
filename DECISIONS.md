@@ -359,3 +359,12 @@ reasonable option; change freely.
     image model drew a person, and in panels a cat-eared, whiskered Riku. Animals get `<species>, animal focus`
     instead of 1boy/1girl and don't count toward "solo" / "two people". Brackets in model-written tags
     ("fur (not hair)") are stripped: they are weight syntax in prompts and broke the regional lookup.
+91. **Speaker tails follow recognised faces, not assumed order.** In a real two-character panel the model drew
+    the characters in the opposite order to the prompt, so a tail pointed at the wrong person. For panels with 2+
+    characters each detected face is cropped and compared (CLIP) with every character's turnaround front view,
+    matched best-first; unrecognised panels keep the left-to-right assumption. Dialogue lines whose speaker is
+    "Narrator" become caption boxes (the real Writer sometimes puts narration there).
+92. **Over-long lists from the Editor are trimmed, not rejected** (it wrote 10 tags where 8 are allowed three times
+    and the panel went unreviewed). It lists the biggest problems first, so the first items are kept.
+93. **Lettering can be redone without the GPU** (`scripts/make_demo.py --bundle-only`): pages are re-lettered with
+    the current Letterer (hand-edited pages kept), re-rendered and re-exported, then the demo bundle is rebuilt.

@@ -244,3 +244,37 @@ def test_animal_characters_are_drawn_as_animals():
     assert cat.figure_tag().startswith("cat, animal") and boy.figure_tag() == "1boy"
     assert count_tags([boy, cat]) == "solo" and count_tags([cat]) == "no humans"
     assert CharacterEntry.model_validate({"name": "x", **base}).species == "human"   # older bibles
+
+
+def test_over_long_editor_lists_are_trimmed_not_rejected():
+    review = _review(verdict="fail", problems=[f"p{i}" for i in range(11)],
+                     fix={"prompt_add": [f"t{i}" for i in range(10)],
+                          "text_regions": [{"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1}] * 6})
+    assert len(review.problems) == 8 and len(review.fix.prompt_add) == 8 and len(review.fix.text_regions) == 4
+
+
+def test_narrator_lines_become_captions_and_identified_faces_get_the_tail():
+    page = PlannedPage.model_validate({"page_number": 1, "panels": [{
+        "panel_number": 1, "beat": 1, "purpose": "p", "size": "large", "characters": ["Kenji", "Aya"],
+        "action": "a", "setting": "s", "emotion": "tense",
+        "dialogue": [{"speaker": "Narrator", "text": "The alarm screamed across the night market."},
+                     {"speaker": "Kenji", "text": "You don't know what's inside!"}]}]})
+    slot = Rect(0, 0, 1000, 700)
+    art = Image.new("L", (1000, 700), 235)
+    from app.vision.faces import Face
+    import app.agents.letterer as letterer
+    faces = [Face(150, 100, 120, 120), Face(700, 100, 120, 120)]
+    original = letterer.panel_faces
+    letterer.panel_faces = lambda *a, **k: faces
+    try:
+        # The model drew Kenji on the RIGHT, against the prompt's order: identification fixes the tail.
+        lettering, notes = letter_page(page, [slot], [slot], {1: art}, {1: "medium"},
+                                       identify=lambda crops, names: ["Aya", "Kenji"])
+    finally:
+        letterer.panel_faces = original
+    kinds = [b.kind for b in lettering.bubbles]
+    assert kinds.count("narration") == 1 and "THE ALARM" not in " ".join(b.text for b in lettering.bubbles)
+    speech = next(b for b in lettering.bubbles if b.speaker == "Kenji")
+    tip_x = speech.tail[0] * 1000
+    assert abs(tip_x - 760) < abs(tip_x - 210)          # nearer Kenji's face (right) than Aya's (left)
+    assert any("identified" in n for n in notes)

@@ -241,12 +241,48 @@ def node_consistency(p: MangaProject, ctx: Ctx) -> None:
         p.warn("Consistency scores use the simple pixel fallback (install torch + transformers for CLIP)")
 
 
+def face_identifier(p: MangaProject, settings: Settings, job_dir: Path | None):
+    """identify(crops, names) for the Letterer: CLIP similarity of each face crop to each character's turnaround
+    front view, matched greedily (best pair first). None without real CLIP (the pixel score can't tell faces apart)."""
+    scorer = scorer_for(settings) if job_dir else None
+    if scorer is None or scorer.method != "clip":
+        return None
+
+    def identify(crops, names):
+        import tempfile
+        refs = {}
+        for name in names:
+            entry = p.character(name)
+            front = entry.sheets.views.get("front") if entry else None
+            if front and (job_dir / front).exists():
+                refs[name] = job_dir / front
+        if len(refs) < 2:
+            return [None] * len(crops)
+        pairs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, crop in enumerate(crops):
+                path = Path(tmp) / f"face_{i}.png"
+                crop.convert("RGB").save(path)
+                for name, ref in refs.items():
+                    score = scorer.score(path, [ref])
+                    if score is not None:
+                        pairs.append((score, i, name))
+        result: list[str | None] = [None] * len(crops)
+        used: set[str] = set()
+        for score, i, name in sorted(pairs, reverse=True):
+            if result[i] is None and name not in used:
+                result[i], _ = name, used.add(name)
+        return result
+    return identify
+
+
 def ensure_lettering(p: MangaProject, settings: Settings, job_dir: Path | None = None) -> None:
     """Letterer agent: plan the editable bubble layers for pages that don't have them yet (pages you
     edited are kept). Uses the panel art (faces, busy areas) when `job_dir` is given."""
     assert p.page_plan and p.director
     cfg = layout_config(settings)
     started, notes, planned_pages = time.monotonic(), [], []
+    identify = None
     for planned, directed in zip(p.page_plan.pages, p.director.pages):
         if p.page_lettering(planned.page_number) is not None:
             continue
@@ -257,8 +293,11 @@ def ensure_lettering(p: MangaProject, settings: Settings, job_dir: Path | None =
             result = p.panel_result(planned.page_number, panel.panel_number)
             images[panel.panel_number] = open_image(job_dir / result.image) if job_dir and result and result.image else None
         shots = {d.panel_number: d.shot for d in directed.panels}
+        if identify is None and any(len(pn.characters) >= 2 for pn in planned.panels):
+            identify = face_identifier(p, settings, job_dir) or False
         lettering, page_notes = letter_page(planned, slots, inners, images, shots, font_size=cfg.font_size,
-                                            font_path=cfg.font_path, rtl=True, vertical=settings.lettering_vertical)
+                                            font_path=cfg.font_path, rtl=True, vertical=settings.lettering_vertical,
+                                            identify=identify or None)
         p.lettering.append(lettering)
         notes += page_notes
         planned_pages.append(planned.page_number)

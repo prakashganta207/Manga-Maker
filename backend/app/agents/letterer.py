@@ -33,7 +33,7 @@ from ..geometry import Rect
 from ..pipeline.lettering import MIN_FONT, SHOUT_MOODS, _measure, tail_tip
 from ..pipeline.masks import visible_region
 from ..vision.faces import Face, detect_faces, estimated_faces
-from .schemas import PlannedPage, PlannedPanel
+from .schemas import NARRATOR, PlannedPage, PlannedPanel
 from .state import Bubble, PageLettering
 
 GRID = 13            # candidate positions per axis
@@ -76,6 +76,7 @@ class PanelContext:
     shot: str = "medium"
     notes: list[str] = field(default_factory=list)
     walls: list[Rect] = field(default_factory=list)   # panel borders the image model drew inside the art
+    identities: dict[str, Face] = field(default_factory=dict)   # character name (lower case) -> their face
 
 
 def _longest_runs(dark: "np.ndarray") -> tuple["np.ndarray", "np.ndarray"]:
@@ -213,6 +214,8 @@ def speaker_face(ctx: PanelContext, speaker: str | None) -> Face | None:
     names = [n.lower() for n in ctx.panel.characters]
     if speaker.lower() not in names:
         return None   # an off-panel voice: no tail
+    if speaker.lower() in ctx.identities:
+        return ctx.identities[speaker.lower()]    # recognised by comparing the face with the references
     ordered = sorted(ctx.faces, key=lambda f: f.x)
     if len(ordered) < len(names):
         ordered = estimated_faces(ctx.rect.w, ctx.rect.h, len(names), ctx.shot)
@@ -284,9 +287,13 @@ def vertical_columns(text: str, per_column: int) -> list[str]:
     return columns or [""]
 
 
+# identify(face crops, character names) -> one name (or None) per crop. Given by the pipeline (CLIP vs references).
+Identify = "Callable[[list[Image.Image], list[str]], list[str | None]]"
+
+
 def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images: dict[int, Image.Image | None],
                 shots: dict[int, str], *, font_size: int = 26, font_path: str = "", rtl: bool = True,
-                vertical: str = "auto") -> tuple[PageLettering, list[str]]:
+                vertical: str = "auto", identify=None) -> tuple[PageLettering, list[str]]:
     """Plan every bubble on a page. Returns the editable layers + notes for the agent trace."""
     probe = ImageDraw.Draw(Image.new("L", (1, 1)))
     bubbles: list[Bubble] = []
@@ -301,6 +308,18 @@ def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images
         if ctx.walls:
             ctx.notes.append(f"panel {panel.panel_number}: {len(ctx.walls)} panel border(s) drawn inside the art; "
                              "bubbles kept off them")
+        detected_faces = [f for f in faces if f.detected]
+        if identify and visible is not None and len(panel.characters) >= 2 and detected_faces:
+            # Who is who? Image models don't always keep the left-to-right order of the prompt, so the face
+            # crops are compared with each character's reference (a real page had Kenji's line pointing at Aya).
+            crops = [visible.crop((max(0, f.x - inner.x - f.w // 4), max(0, f.y - inner.y - f.h // 4),
+                                   min(inner.w, f.x - inner.x + f.w * 5 // 4), min(inner.h, f.y - inner.y + f.h * 5 // 4)))
+                     for f in detected_faces]
+            for face, name in zip(detected_faces, identify(crops, list(panel.characters))):
+                if name:
+                    ctx.identities[name.lower()] = face
+            if ctx.identities:
+                ctx.notes.append(f"panel {panel.panel_number}: faces identified as {sorted(ctx.identities)}")
         faces_by_panel[panel.panel_number] = [[(f.x - inner.x) / inner.w, (f.y - inner.y) / inner.h,
                                                f.w / inner.w, f.h / inner.h, 1.0 if f.detected else 0.0] for f in faces]
         placed: list[Rect] = []
@@ -311,6 +330,12 @@ def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images
                       for i, part in enumerate(split_text(panel.narration, SPLIT_WORDS["narration"]))]
         mood = panel.emotion.lower()
         for line in panel.dialogue:
+            if line.speaker.strip().lower() == NARRATOR.lower():
+                # Real models sometimes put the narration in `dialogue` with speaker "Narrator": that is a
+                # caption box, not a speech balloon.
+                items += [("narration", part, None, False)
+                          for part in split_text(line.text, SPLIT_WORDS["narration"])]
+                continue
             shout = line.text.rstrip().endswith("!") and any(m in mood for m in SHOUT_MOODS)
             kind = "shout" if shout else "speech"
             text = line.text.upper() if not has_cjk(line.text) else line.text

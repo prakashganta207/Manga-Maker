@@ -34,7 +34,7 @@ Outputs (not committed, `samples/integration_output/p6/`): `real_action`, `real_
 |---|---|---|---|---|---|---|---|---|
 | action | The Silver Box | 7 | 5 / 2 | 12 | 5 | 1948 | 79.6k / 7.8k | ~50 min |
 | drama | The Light Is Yours | 8 | 6 / 2 | 12 | 4 | 1959 | 59.6k / 6.9k | ~50 min |
-| comedy | The Cake and the Cat | 8 planned | pending | | | | | text agents done; panels interrupted twice (see Known issues) |
+| comedy | The Cake and the Cat | 6 | 1 / 5 | 16 | 10 | 1617 | 125.9k / 12.6k | ~45 min of drawing (+2 interrupted tries) |
 
 - **Cost per page**: local = $0. Tokens per page ≈ 30-40k in / 3.5-4k out (90% of the input is the Editor: each
   review sends 2-3 images + the spec, ~6k tokens). At Claude Opus 5.5 prices ($4 / $20 per MTok) that would be
@@ -51,7 +51,11 @@ Outputs (not committed, `samples/integration_output/p6/`): `real_action`, `real_
   - a story prop ("silver box clutched to chest") as a permanent bible tag → removed;
   - no gender in the bible → the image model drew Kenji as a girl with twin-tails; the real Editor rejected him 3×
     → `sex` field + `1boy`/`1girl` tags; and the expression sheet drew 5 different people → front-view references.
+  - an animal with no species (the comedy's cat Mochi) → drawn as a person / a cat-eared Riku → `species` field;
+  - model-written brackets in tags ("fur (not hair)") → prompt weight syntax + broken regional lookup → stripped.
   After these fixes panel 1 of the action story went from 3 rejected attempts to **accepted first try (0.96)**.
+  The comedy run predates the species / bracket fixes, which is why 5 of its 6 panels ended "needs review"
+  (the Editor kept reporting a missing cat and a merged Riku/Mochi).
 - **Title**: comes from the Writer ("The Silver Box", "The Light Is Yours", "The Cake and the Cat"); the mock
   writer now also derives one from the story ("The Silver Box", "The Light", "The Cake") instead of "<NAME>'S STORY".
 

@@ -298,6 +298,14 @@ class EditorFix(BaseModel):
                                        description="Boxes (fractions 0-1 of the panel: x, y, w, h) around text, "
                                                    "letters, logos or bubbles DRAWN in the art; they get repainted")
 
+    @field_validator("prompt_add", "prompt_remove", "negative_add", "text_regions", mode="before")
+    @classmethod
+    def trim_lists(cls, v: object, info) -> object:
+        # Small models write more items than allowed; the extras are the least important ones (it lists the
+        # biggest problems first), so keep the first ones instead of failing the whole review.
+        limit = 4 if info.field_name == "text_regions" else 8
+        return v[:limit] if isinstance(v, list) and len(v) > limit else v
+
     @field_validator("prompt_add", "prompt_remove", "negative_add")
     @classmethod
     def clean_tags(cls, v: list[str]) -> list[str]:
@@ -329,6 +337,16 @@ class EditorReview(BaseModel):
                                 description="Specific problems you can see, e.g. 'Aya has short hair; reference shows twin tails'")
     fix: EditorFix = Field(default_factory=EditorFix)
     reasoning: str = Field(min_length=1, max_length=800, description="Two to four sentences explaining the scores")
+
+    @field_validator("problems", mode="before")
+    @classmethod
+    def at_most_eight_problems(cls, v: object) -> object:
+        return v[:8] if isinstance(v, list) else v
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def short_reasoning(cls, v: object) -> object:
+        return v[:800] if isinstance(v, str) else v
 
     @field_validator("verdict", mode="before")
     @classmethod
