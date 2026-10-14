@@ -6,7 +6,10 @@
     GET  /api/jobs/{id}/project        the full agent state (beat sheet, plans, trace, cast...)
     GET  /api/layouts                  the page layout template library
     GET  /api/samples                  sample stories
+    POST /api/jobs/{id}/cancel         stop a queued/running job
+    POST /api/jobs/{id}/resume         continue a cancelled/failed job from where it stopped
     GET  /api/health                   active providers (no secrets)
+    GET  /api/selfcheck                what works on this machine (LLM, ComfyUI, models, GPU, tools)
     GET  /files/{id}/...               generated files
     (+ cast endpoints, see routes_cast in this file)
 
@@ -30,7 +33,9 @@ from .agents.cast_store import CastStore
 from .agents.pipeline import manifest, new_project, run_project, scorer_for, templates_catalogue
 from .agents.state import MangaProject
 from .config import REPO_DIR, Settings
+from .job_store import JobStore
 from .jobs import Job, JobManager
+from .selfcheck import run_selfcheck
 from .providers import get_image_provider, get_llm_provider
 from .providers.base import ImageProvider, LLMProvider
 
@@ -91,7 +96,16 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None,
                               progress=progress)
         return manifest(project)
 
-    manager = JobManager(settings.output_dir, runner)
+    # Job status is kept in SQLite (output/jobs.sqlite) so the queue survives a restart.
+    manager = JobManager(settings.output_dir, runner, store=JobStore(settings.output_dir / "jobs.sqlite"))
+    selfcheck_cache: dict[str, Any] = {}
+
+    def selfcheck(refresh: bool = False) -> dict[str, Any]:
+        import time as _time
+        if refresh or not selfcheck_cache or _time.time() - selfcheck_cache.get("checked_at", 0) > 60:
+            selfcheck_cache.clear()
+            selfcheck_cache.update(run_selfcheck(settings, llm, image))
+        return selfcheck_cache
 
     def reload_jobs() -> int:
         """Register jobs found on disk (output/<id>/project.json), so finished mangas stay
@@ -121,6 +135,9 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None,
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        resumed = manager.restore()          # SQLite first (keeps cancelled/failed details, resumes queued)
+        if resumed:
+            log.info("Resuming %d job(s) interrupted by the restart", resumed)
         loaded = reload_jobs()
         if loaded:
             log.info("Reloaded %d job(s) from %s", loaded, settings.output_dir)
@@ -128,8 +145,16 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None,
         if settings.consistency_scorer in ("auto", "clip"):
             # Warm up CLIP in the background so the first job doesn't wait for the import.
             threading.Thread(target=scorer_for, args=(settings,), name="clip-preload", daemon=True).start()
+
+        def startup_check() -> None:
+            report = selfcheck(refresh=True)
+            for item in report["items"]:
+                log.info("self-check %-5s %s: %s", item["status"], item["name"], item["detail"])
+        threading.Thread(target=startup_check, name="selfcheck", daemon=True).start()
         yield
         manager.stop()
+        if manager.store is not None:
+            manager.store.close()
 
     app = FastAPI(title="Story to Manga", version="0.2.0", lifespan=lifespan)
     app.state.manager = manager
@@ -152,6 +177,28 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None,
         return {"status": "ok", "providers": {"llm": llm.name, "llm_model": getattr(llm, "model", ""),
                                               "image": image.name},
                 "max_pages": settings.max_pages, "auto_approve": settings.auto_approve}
+
+    @app.get("/api/selfcheck")
+    def get_selfcheck(refresh: bool = False) -> dict[str, Any]:
+        return selfcheck(refresh)
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str) -> dict[str, Any]:
+        status = manager.cancel(job_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return manager.snapshot(job_id)
+
+    @app.post("/api/jobs/{job_id}/resume", status_code=202)
+    def resume_job(job_id: str) -> dict[str, Any]:
+        """Continue a cancelled or failed job from where it stopped (finished steps are skipped)."""
+        job = manager.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job.status not in ("cancelled", "failed"):
+            raise HTTPException(status_code=409, detail=f"Job is {job.status}; only cancelled/failed jobs resume")
+        manager.enqueue(job_id)
+        return manager.snapshot(job_id)
 
     @app.post("/api/jobs", status_code=202)
     def create_job(request: JobRequest) -> dict[str, Any]:

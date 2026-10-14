@@ -41,10 +41,14 @@ Manga pacing rules:
   dialogue and emotional beats), "small" (fast action: use several small panels in a row).
 - 1 to {max_panels} panels per page, at most {max_pages} page(s). Prefer 3-5 panels per page.
 - End every page on a cliffhanger, a reveal or a strong emotional panel; describe it in page_turn.
-- characters: names from the beat sheet only. Dialogue speakers: those names or "Narrator".
-- Keep dialogue short (max 15 words per line, max 2-3 lines per panel). Narration max 25 words, or null.
-- sfx: short sound effects in capitals (e.g. "CRASH", "TAP TAP"), only when something makes a sound.
-- action describes what we SEE in the picture; it must not contain text to be read.
+- characters: EVERY character visible in the panel (names from the beat sheet only). The artist only draws
+  who is listed here, so never leave it empty when someone is on screen. Dialogue speakers: those names
+  or "Narrator".
+- Keep dialogue short (max 15 words per line, max 2-3 lines per panel).
+- narration: a short manga caption in your own words (max {max_caption} words, e.g. "Midnight. The market
+  never sleeps."), never a sentence copied from the story; null when the picture and dialogue say enough.
+- sfx: short sound effects in capitals (e.g. "CRASH", "CLANG"), whenever something makes a sound.
+- action describes what we SEE in the picture, in normal sentence case; it must not contain text to be read.
 - Answer with JSON only, matching the schema."""
 
 
@@ -106,6 +110,14 @@ def write_beat_sheet(project: MangaProject, llm, prices=(None, None)) -> AgentSt
     return step
 
 
+MAX_CAPTION_WORDS = 20      # a caption box holds ~20 words at a readable size (the Letterer splits longer ones)
+MAX_LINE_WORDS = 25         # hard limit for one dialogue line (the prompt asks for 15)
+
+
+def words(text: str | None) -> int:
+    return len((text or "").split())
+
+
 def check_page_plan(plan: PagePlan, sheet: BeatSheet, max_pages: int, max_panels: int) -> list[str]:
     problems: list[str] = []
     if len(plan.pages) > max_pages:
@@ -127,6 +139,12 @@ def check_page_plan(plan: PagePlan, sheet: BeatSheet, max_pages: int, max_panels
             for line in panel.dialogue:
                 if line.speaker.lower() not in known | {NARRATOR.lower()}:
                     problems.append(f"{where}: speaker '{line.speaker}' is not a character or Narrator")
+                if words(line.text) > MAX_LINE_WORDS:
+                    problems.append(f"{where}: a dialogue line has {words(line.text)} words; max {MAX_LINE_WORDS}")
+            # Narration is a caption, not the story's prose: a little slack over the asked-for 20 words.
+            if words(panel.narration) > MAX_CAPTION_WORDS + 10:
+                problems.append(f"{where}: narration has {words(panel.narration)} words; write a short caption "
+                                f"(max {MAX_CAPTION_WORDS} words) in your own words")
     missing = sorted(beat_ids - set(seen))
     if missing:
         problems.append(f"beats {missing} are not covered by any panel")
@@ -135,9 +153,43 @@ def check_page_plan(plan: PagePlan, sheet: BeatSheet, max_pages: int, max_panels
     return problems
 
 
+def sentence_case(text: str, names: list[str] = ()) -> str:
+    """Small local models sometimes SHOUT whole fields; image prompts and captions read better normally.
+    Character names keep their capitals."""
+    if sum(c.isupper() for c in text) > 0.7 * max(1, sum(c.isalpha() for c in text)):
+        text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text.lower())
+        for name in names:
+            text = re.sub(rf"\b{re.escape(name)}\b", name, text, flags=re.IGNORECASE)
+    return text
+
+
+def visible_characters(panel, known: list[str]) -> list[str]:
+    """Who is in the picture: the listed characters, plus anyone named in the action and any speaker
+    (real models often leave `characters` empty, and then nobody would be drawn). Order = listed first,
+    then by first mention in the action."""
+    found = list(panel.characters)
+    lower = [n.lower() for n in found]
+    mentions = []
+    for name in known:
+        match = re.search(rf"\b{re.escape(name)}\b", panel.action, re.IGNORECASE)
+        if match:
+            mentions.append((match.start(), name))
+    for _, name in sorted(mentions):
+        if name.lower() not in lower:
+            found.append(name)
+            lower.append(name.lower())
+    for line in panel.dialogue:
+        speaker = next((n for n in known if n.lower() == line.speaker.lower()), None)
+        if speaker and speaker.lower() not in lower:
+            found.append(speaker)
+            lower.append(speaker.lower())
+    return found[:4]
+
+
 def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str]) -> list[str]:
     """Small fixes done in code instead of another LLM round-trip. Returns notes."""
     notes: list[str] = []
+    known = [c.name for c in sheet.characters]
     canonical = {c.name.lower(): c.name for c in sheet.characters} | {NARRATOR.lower(): NARRATOR}
     for page in plan.pages:
         if len(page.panels) > 1:
@@ -164,6 +216,16 @@ def normalise_page_plan(plan: PagePlan, sheet: BeatSheet, renames: dict[str, str
             panel.characters = [canonical.get(safety.apply(n, renames).lower(), n) for n in panel.characters]
             for line in panel.dialogue:
                 line.speaker = canonical.get(safety.apply(line.speaker, renames).lower(), line.speaker)
+            where = f"page {page.page_number} panel {panel.panel_number}"
+            fixed = visible_characters(panel, known)
+            if fixed != panel.characters:
+                notes.append(f"{where}: characters {panel.characters} -> {fixed} (named in the action/dialogue)")
+                panel.characters = fixed
+            for field in ("action", "setting", "narration"):
+                value = getattr(panel, field)
+                if value and sentence_case(value, known) != value:
+                    setattr(panel, field, sentence_case(value, known))
+                    notes.append(f"{where}: {field} was all capitals -> sentence case")
     plan.renumber()
     return notes
 
@@ -172,7 +234,7 @@ def plan_pages(project: MangaProject, llm, prices=(None, None)) -> AgentStep:
     sheet = project.beat_sheet
     assert sheet is not None, "beat sheet missing"
     max_pages, max_panels = project.max_pages, project.max_panels_per_page
-    system = PAGE_SYSTEM.format(max_pages=max_pages, max_panels=max_panels)
+    system = PAGE_SYSTEM.format(max_pages=max_pages, max_panels=max_panels, max_caption=MAX_CAPTION_WORDS)
     user = with_series_memory(project, f"<story>\n{project.story}\n</story>\n\n<beat_sheet>\n"
             f"{json.dumps(sheet.model_dump(mode='json'), indent=1)}\n</beat_sheet>")
     plan, step = run_agent(

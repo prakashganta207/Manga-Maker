@@ -380,7 +380,7 @@ def run_project(project: MangaProject, *, settings: Settings, job_dir: Path, llm
         # The conditional edge after "approval" stops the run until the cast is approved.
         project = run_graph(project, build_nodes(job_dir), ctx, gate_after="approval", gate=cast_approved)
     except Exception as exc:
-        project.status = "failed"
+        project.status = "cancelled" if type(exc).__name__ == "JobCancelled" else "failed"
         project.error = f"{type(exc).__name__}: {exc}"
         project.save(job_dir)
         raise

@@ -1,5 +1,8 @@
 """Anime face detection helpers (lbpcascade_animeface + estimated fallback)."""
 
+from pathlib import Path
+
+import pytest
 from PIL import Image
 
 from app.vision import faces
@@ -29,3 +32,31 @@ def test_crop_around_stays_inside_image():
     img = Image.new("RGB", (300, 300), "white")
     crop = crop_around(img, Face(250, 0, 80, 80))
     assert crop.width <= 300 and crop.height <= 300 and crop.width > 0
+
+
+# ----------------------------------------------------------------------------- Phase 6: YOLO detector
+from app.vision import faces as faces_module  # noqa: E402
+
+
+@pytest.mark.skipif(not faces_module.YOLO_FILE.exists(), reason="YOLO face model not downloaded")
+def test_yolo_detector_finds_a_drawn_face(monkeypatch):
+    pytest.importorskip("onnxruntime")
+    monkeypatch.setenv("FACE_DETECTOR", "auto")
+    faces_module._yolo.cache_clear()
+    try:
+        sample = Path(__file__).resolve().parents[2] / "samples" / "comfyui_test_panel.png"
+        if not sample.exists():
+            pytest.skip("no real sample panel")
+        found = faces_module.detect_faces(sample)
+        assert found and all(f.detected for f in found)
+    finally:
+        faces_module._yolo.cache_clear()
+
+
+def test_cascade_is_forced_in_tests():
+    assert faces_module.detector_name() in ("cascade", "none")
+
+
+def test_colour_words_become_grey_tones():
+    from app.agents.prompt_builder import greyscale_tags
+    assert greyscale_tags("a Red scarf, golden hairpin, redwood desk") == "a dark scarf, light hairpin, redwood desk"

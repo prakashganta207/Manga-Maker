@@ -2,7 +2,7 @@
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
-export type JobStatus = "queued" | "running" | "done" | "failed" | "awaiting_approval";
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled" | "awaiting_approval";
 export type StageStatus = "pending" | "running" | "done" | "failed" | "waiting";
 export type Direction = "rtl" | "ltr";
 
@@ -51,6 +51,19 @@ export interface Job {
   result: JobResult | null;
   options: { auto_approve?: boolean; project_id?: string };
   busy: string | null;
+}
+
+export interface SelfCheckItem {
+  name: string;
+  status: "ok" | "warn" | "error";
+  detail: string;
+  hint: string;
+}
+
+export interface SelfCheck {
+  status: "ok" | "warn" | "error";
+  items: SelfCheckItem[];
+  checked_at: number;
 }
 
 export interface Health {
@@ -231,6 +244,7 @@ export type Criterion =
   | "emotion"
   | "anatomy"
   | "manga_style"
+  | "no_text"
   | "bubble_space";
 
 export interface EditorFix {
@@ -239,6 +253,7 @@ export interface EditorFix {
   negative_add: string[];
   ipadapter_weight: number | null;
   new_seed: boolean;
+  text_regions?: { x: number; y: number; w: number; h: number }[];
 }
 
 export interface EditorReview {
@@ -374,6 +389,7 @@ export interface Bubble {
   font_size: number;
   vertical: boolean;
   order: number;
+  breaks_panel?: boolean;
 }
 
 export interface PageLettering {
@@ -535,6 +551,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<Health>("/api/health"),
+  selfcheck: () => request<SelfCheck>("/api/selfcheck"),
+  cancelJob: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  resumeJob: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, { method: "POST" }),
   createJob: (story: string, options: { auto_approve?: boolean; project_id?: string } = {}) =>
     request<Job>("/api/jobs", { method: "POST", body: JSON.stringify({ story, ...options }) }),
   getJob: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`),

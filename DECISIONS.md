@@ -265,3 +265,57 @@ reasonable option; change freely.
 71. **Demo mode**: `samples/demo/` (made by `scripts/make_demo.py` with the real pipeline) is copied into the
     output folder by `POST /api/demo` and registered like any finished job. PNGs are stored greyscale and
     LoRA weights/datasets are left out to keep the repository small.
+
+## Phase 6 decisions (real models, real-output fixes)
+
+72. **No cloud LLM key on this machine → local Ollama is the "real LLM".** Ollama was already installed, so a
+    *project-local* server runs on port 11435 (`python scripts/tasks.py ollama`) with `OLLAMA_MODELS` inside
+    `tools/ollama/` (git-ignored); nothing is written to the user's own Ollama folder. Model: **Qwen3-VL 8B
+    Instruct** (`qwen3-vl:8b-instruct`, Apache-2.0), one model for every agent including the vision Editor (one
+    model = no swapping on 8 GB). The default `qwen3-vl:8b` tag is the *Thinking* variant: it ignores
+    `think: false`, reasons for thousands of tokens and never answers within budget, so it was removed.
+    Cloud keys still take priority in `LLM_PROVIDER=auto` (anthropic → gemini → openai → ollama → mock).
+73. **Native Ollama provider instead of its OpenAI-compatible endpoint** (`providers/ollama_llm.py`): `format` =
+    the JSON Schema (constrained decoding: the model can only emit schema-shaped JSON), `num_ctx` (Ollama's 4k
+    default silently cuts long Writer prompts), `num_predict` 4096 (a stuck model stops instead of filling the
+    context for minutes), `keep_alive` (gives VRAM back to ComfyUI), `think: false`. The server runs with flash
+    attention + q8 KV cache and an 8k context so the 8B model fits next to ComfyUI's idle footprint.
+74. **Real-model output is repaired in code where that is cheaper than another LLM round-trip**: the Writer's
+    panel `characters` list is filled from names in the action/dialogue (qwen2.5 left it empty on every panel,
+    so nobody would have been drawn), ALL-CAPS fields go to sentence case (names keep capitals).
+75. **"Soft checks" in the agent runner**: quality wishes (contrasting character designs) trigger a retry with
+    feedback like a schema error, but the last attempt is accepted with a warning note instead of failing the
+    job. Hard rules (names, beat coverage) still fail. For contrast a code fix follows (DECISIONS #79).
+76. **No "comic panel" tag; strong no-text / no-frame negatives.** Measured on 4 real panel prompts × 2 seeds:
+    the old prefix (`manga, comic panel`) drew Japanese text, fake bubbles or a page of mini panels in 7 of 8
+    images; the new prefix (`manga style illustration`) + negatives (japanese text, kanji, speech bubble,
+    signature, logo, multiple panels, panel border, split screen...) in 0 of 8. Character sheets use the same
+    negatives *without* "multiple views" (a turnaround sheet is multiple views).
+77. **Drawn text / borders are also caught after drawing**: a 10th Editor criterion `no_text`, `text_regions`
+    boxes in the Editor's fix, and a code check (`letterer.art_dividers`: long thin straight dark runs) for panel
+    borders drawn inside the art (found in 7/8 old-prompt images, 0/8 new, ~0.03 s). Borders → fail + new seed.
+    Text as the only serious problem → the next attempt **inpaints just those boxes** (denoise 0.85, strong
+    no-text negative) instead of discarding a good drawing; with other problems → a full redraw.
+78. **Text is never cut**: Writer narration = a caption in its own words (≤ 20 words asked, > 30 sent back);
+    the Letterer splits long captions/lines into consecutive boxes at sentence/comma boundaries (follow-up
+    boxes have no tail); the renderer shrinks the font, then grows the box inside the panel. The mock writer's
+    `…` truncation (the source of the "..." on the sample page) is gone.
+79. **Bubbles stay inside their panel**: the stored box is clamped to the panel and every bubble's ink (thick
+    outlines, rotated SFX, tails) is clipped to the panel at render time. Only bubbles marked `breaks_panel`
+    (editor checkbox) may stick out, by up to 15% of the panel. Panel borders drawn *inside* the art are walls
+    for the Letterer too.
+80. **Contrasting characters**: the Character Designer is asked for different hair shape + greyscale tone
+    (dark / mid-grey / light), main outfit item and signature accessory; `agents/contrast.py` reduces tags to
+    those key features and reports pairs that share them (soft check → retry); if the final answer still has two
+    main characters with the same hair tone + shape, code recolours the later one to an unused tone. The Editor
+    gets each character's distinguishing features and is told to fail look-alikes / swaps. Colour words in tags
+    become grey tones in prompts ("red scarf" → "dark scarf": a real "monochrome" panel had a bright red scarf).
+81. **Face detection: YOLO (deepghs/anime_face_detection `face_detect_v1.4_s`, MIT, YOLOv8-s ONNX) on the CPU via
+    onnxruntime**, cascade as fallback (`FACE_DETECTOR=auto|cascade`; tests force the cascade to stay offline).
+    The 44 MB model is downloaded once to `backend/.cache/models/`. Measured on 13 real panels with 20 faces
+    (counted by eye): cascade 4/20 (20%) + 2 false boxes, YOLO 18/20 (90%), no false boxes.
+82. **Two-character panels: regional conditioning built in code** (`comfy/workflows.add_regional`, like ControlNet):
+    soft left/right masks (16% cross-fade), each IP-Adapter reference limited to its mask with `attn_mask` (so each
+    keeps 0.9× weight instead of 0.65×), and each character's bible tags applied only in its region
+    (ConditioningSetMask + ConditioningCombine, all core nodes). Left/right follows the prompt builder's order.
+    Falls back to the old blended workflow when the nodes are missing (`REGIONAL_IPADAPTER=off` to disable).

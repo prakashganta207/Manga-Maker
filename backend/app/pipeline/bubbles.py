@@ -12,7 +12,7 @@ from __future__ import annotations
 from PIL import ImageDraw
 
 from ..agents.schemas import PlannedPage
-from ..agents.state import Bubble, PageLettering
+from ..agents.state import BREAK_OUT, Bubble, PageLettering
 from PIL import Image
 
 from ..agents.letterer import vertical_columns
@@ -59,25 +59,51 @@ def text_area(kind: str, box: Rect) -> tuple[int, int]:
     return int(box.w * factor), int(box.h * factor)
 
 
+def _fits(kind: str, lines: list[str], size: int, box: Rect, font, draw: ImageDraw.ImageDraw) -> bool:
+    width, height = text_area(kind, box)
+    if kind == "sfx":
+        left, top, right, bottom = draw.textbbox((0, 0), lines[0], font=font, stroke_width=max(3, size // 9))
+        return right - left <= width and bottom - top <= height
+    return len(lines) * int(size * 1.18) <= height and all(draw.textlength(l, font=font) <= width for l in lines)
+
+
 def fit_text(kind: str, text: str, box: Rect, size: int, font_path: str,
              draw: ImageDraw.ImageDraw) -> tuple[list[str], int]:
     """Auto-fit: wrap to the shape's width and shrink the font until the lines fit its height."""
+    lines, size, _ = fit_text_checked(kind, text, box, size, font_path, draw)
+    return lines, size
+
+
+def fit_text_checked(kind: str, text: str, box: Rect, size: int, font_path: str,
+                     draw: ImageDraw.ImageDraw) -> tuple[list[str], int, bool]:
+    """fit_text + whether it really fits (False = still too much text at the smallest size)."""
     font_path = sfx_font() or font_path if kind == "sfx" else font_for(text, font_path)
     text = safe_text(text, font_path)
-    width, height = text_area(kind, box)
+    width, _ = text_area(kind, box)
     size = max(MIN_FONT, size)
     while True:
         font = load_font(size, font_path)
-        if kind == "sfx":
-            lines = [text]
-            left, top, right, bottom = draw.textbbox((0, 0), text, font=font, stroke_width=max(3, size // 9))
-            fits = right - left <= width and bottom - top <= height
-        else:
-            lines = wrap_text(text, font, max(20, width), draw)
-            fits = len(lines) * int(size * 1.18) <= height and all(draw.textlength(l, font=font) <= width for l in lines)
+        lines = [text] if kind == "sfx" else wrap_text(text, font, max(20, width), draw)
+        fits = _fits(kind, lines, size, box, font, draw)
         if fits or size <= (12 if kind == "sfx" else MIN_FONT - 4):
-            return lines, size
+            return lines, size, fits
         size -= 2
+
+
+def grow_to_fit(kind: str, text: str, box: Rect, size: int, font_path: str, draw: ImageDraw.ImageDraw,
+                limit: Rect) -> tuple[Rect, list[str], int]:
+    """Never cut text: shrink the font first; if it still doesn't fit at the smallest readable size, grow
+    the box around its centre (staying inside `limit`, the panel) until the whole text fits."""
+    lines, fitted, fits = fit_text_checked(kind, text, box, size, font_path, draw)
+    for _ in range(16):
+        if fits or (box.w >= limit.w and box.h >= limit.h):
+            break
+        w, h = min(limit.w, int(box.w * 1.12) + 4), min(limit.h, int(box.h * 1.12) + 4)
+        x = min(max(limit.x, box.x - (w - box.w) // 2), limit.right - w)
+        y = min(max(limit.y, box.y - (h - box.h) // 2), limit.bottom - h)
+        box = Rect(x, y, w, h)
+        lines, fitted, fits = fit_text_checked(kind, text, box, size, font_path, draw)
+    return box, lines, fitted
 
 
 def fit_vertical(text: str, box: Rect, size: int) -> tuple[list[str], int]:
@@ -122,6 +148,24 @@ def draw_sfx(canvas: Image.Image, box: Rect, text: str, size: int, tilt: float) 
     canvas.paste(ink, (x, y), alpha)
 
 
+def clip_rect(bubble: Bubble, panel: Rect, canvas_size: tuple[int, int]) -> Rect:
+    """Where this bubble's ink may go: its panel, or a bit beyond it for a "breaks the panel" bubble."""
+    if not bubble.breaks_panel:
+        return panel
+    dx, dy = int(panel.w * BREAK_OUT), int(panel.h * BREAK_OUT)
+    x0, y0 = max(0, panel.x - dx), max(0, panel.y - dy)
+    x1, y1 = min(canvas_size[0], panel.right + dx), min(canvas_size[1], panel.bottom + dy)
+    return Rect(x0, y0, x1 - x0, y1 - y0)
+
+
+def _restore_outside(canvas: Image.Image, before: Image.Image, keep: Rect) -> None:
+    """Undo any ink drawn outside `keep` (thick outlines, rotated SFX, long words) so nothing crosses the
+    panel border or the gutter."""
+    mask = Image.new("L", canvas.size, 255)
+    ImageDraw.Draw(mask).rectangle((keep.x, keep.y, keep.right - 1, keep.bottom - 1), fill=0)
+    canvas.paste(before, (0, 0), mask)
+
+
 def render_lettering(canvas: Image.Image, lettering: PageLettering, inner: dict[int, Rect],
                      font_path: str = "") -> list[Balloon]:
     """Draw the stored bubbles onto a page. `inner` maps panel number -> inner panel rect."""
@@ -132,11 +176,14 @@ def render_lettering(canvas: Image.Image, lettering: PageLettering, inner: dict[
         if rect is None or not bubble.text.strip():
             continue
         box = to_pixels(bubble, rect)
+        keep = clip_rect(bubble, rect, canvas.size)
+        before = canvas.copy()
         meta = {"id": bubble.id, "panel": bubble.panel}
         if bubble.kind == "sfx":
             lines, size = fit_text("sfx", bubble.text, box, bubble.font_size, font_path, draw)
             draw_sfx(canvas, box, lines[0], size, tilt=-7 if bubble.order % 2 else 6)
             drawn.append(Balloon("sfx", lines, size, box, meta=meta))
+            _restore_outside(canvas, before, keep)
             continue
         tail = (rect.x + bubble.tail[0] * rect.w, rect.y + bubble.tail[1] * rect.h) if bubble.tail else None
         if bubble.vertical and bubble.kind != "narration":
@@ -146,8 +193,10 @@ def render_lettering(canvas: Image.Image, lettering: PageLettering, inner: dict[
             draw_balloons(draw, [balloon], rect, path, exact_tails=True)   # the shape + tail
             draw_vertical(draw, box, columns, size, path)
         else:
-            lines, size = fit_text(bubble.kind, bubble.text, box, bubble.font_size, font_path, draw)
+            box, lines, size = grow_to_fit(bubble.kind, bubble.text, box, bubble.font_size, font_path, draw,
+                                           keep.inset(4))
             balloon = Balloon(bubble.kind, lines, size, box, tail_target=tail, meta=meta)
             draw_balloons(draw, [balloon], rect, font_for(bubble.text, font_path), exact_tails=True)
+        _restore_outside(canvas, before, keep)
         drawn.append(balloon)
     return drawn

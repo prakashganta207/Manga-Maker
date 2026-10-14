@@ -3,3 +3,4 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
 transformers>=4.40
+onnxruntime>=1.20       # YOLO anime face detector on the CPU (Phase 6), MIT model downloaded on first use

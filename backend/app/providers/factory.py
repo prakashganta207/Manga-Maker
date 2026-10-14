@@ -1,7 +1,7 @@
 """Pick provider implementations from settings.
 
 LLM_PROVIDER:   auto (default) -> first configured of anthropic, gemini, openai-compatible,
-                else mock | or force: mock, anthropic, gemini, openai
+                ollama (OLLAMA_MODEL set), else mock | or force: mock, anthropic, gemini, openai, ollama
 IMAGE_PROVIDER: auto (default) -> comfyui if it answers at COMFYUI_URL, else hosted if
                 configured, else mock | or force: mock, comfyui, hosted
 """
@@ -31,6 +31,8 @@ def resolve_llm_name(settings: Settings) -> str:
         return "gemini"
     if settings.openai_base_url and settings.openai_api_key:
         return "openai"
+    if settings.ollama_model:
+        return "ollama"
     return "mock"
 
 
@@ -68,7 +70,10 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
     if name == "openai":
         from .openai_compat_llm import OpenAICompatibleLLMProvider
         return OpenAICompatibleLLMProvider(settings)
-    raise ProviderError(f"Unknown LLM_PROVIDER '{name}' (use auto, mock, anthropic, gemini or openai)")
+    if name == "ollama":
+        from .ollama_llm import OllamaLLMProvider
+        return OllamaLLMProvider(settings)
+    raise ProviderError(f"Unknown LLM_PROVIDER '{name}' (use auto, mock, anthropic, gemini, openai or ollama)")
 
 
 def get_image_provider(settings: Settings) -> ImageProvider:

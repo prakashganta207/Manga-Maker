@@ -89,11 +89,16 @@ def run_agent(
     max_retries: int = MAX_RETRIES,
     prices: tuple[float | None, float | None] = (None, None),
     images: list[ImageInput] | None = None,
+    soft_check: Callable[[T], list[str]] | None = None,
 ) -> tuple[T, AgentStep]:
     """Call the LLM until the answer validates (schema + optional `check`).
 
     `check(result)` returns a list of problems (cross-checks against earlier agents);
     problems are fed back to the LLM exactly like schema errors.
+    `soft_check(result)` is for quality wishes rather than hard rules (e.g. "make the characters look
+    more different"): its problems also trigger a retry with feedback, but on the LAST attempt the
+    answer is accepted anyway and the problems are kept as notes. Small local models can't always
+    satisfy every style rule, and a slightly weaker answer beats a failed job.
     `images` are sent to vision models (only passed on when there are some, so text-only
     providers and test fakes keep working unchanged).
     """
@@ -122,6 +127,14 @@ def run_agent(
             problems = check(result) if check else []
             if problems:
                 raise ValueError("; ".join(problems))
+            wishes = soft_check(result) if soft_check else []
+            if wishes and attempt < max_retries + 1:
+                errors = wishes
+                step.errors.extend(f"attempt {attempt}: {e}" for e in wishes)
+                log.info("%s attempt %d: asking again (%s)", label, attempt, wishes[:2])
+                prompt = with_feedback(user, wishes)
+                continue
+            step.notes.extend(f"accepted with a warning: {w}" for w in wishes)
         except (ValidationError, ValueError) as exc:  # JSONDecodeError is a ValueError
             errors = error_list(exc)
             step.errors.extend(f"attempt {attempt}: {e}" for e in errors)

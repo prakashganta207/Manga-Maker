@@ -12,18 +12,30 @@ How text-to-image prompts work (short version):
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .schemas import CLOSE_SHOTS, DirectedPanel, PlannedPanel
 from .state import CharacterEntry
 
-STYLE_PREFIX = "monochrome, greyscale, manga, comic panel"
+# No "comic"/"comic panel" tag: on anime checkpoints it means "a page of comic panels" and pulls in
+# drawn panel borders, speech bubbles and lettering. We want ONE clean illustration per panel.
+STYLE_PREFIX = "monochrome, greyscale, manga style illustration"
 STYLE_SUFFIX = ("ink lineart, screentone shading, high contrast, clean lines, detailed background, "
                 "masterpiece, best quality")
-NEGATIVE_PROMPT = ("color, colorful, photorealistic, photo, 3d, render, text, letters, speech bubble, caption, "
-                   "signature, watermark, logo, lowres, blurry, jpeg artifacts, bad anatomy, bad hands, "
-                   "extra fingers, missing fingers, extra limbs, deformed, duplicate, cropped head, "
-                   "worst quality, low quality")
+# What the image model must NOT draw. Image models can't spell, so any text they draw is garbled
+# pseudo-Japanese; all lettering is added later in code (the Letterer). Same for bubbles and the
+# panel frame: those belong to the page layout, not to the art.
+NO_TEXT_TAGS = ("text, letters, english text, japanese text, chinese text, kanji, katakana, hiragana, "
+                "onomatopoeia, sound effects, speech bubble, thought bubble, word balloon, caption, subtitles, "
+                "signature, artist name, watermark, logo, username")
+NO_FRAME_TAGS = "multiple panels, comic panels, panel border, split screen, multiple views, border, frame, 4koma"
+BASE_NEGATIVE = ("color, colorful, photorealistic, photo, 3d, render, " + NO_TEXT_TAGS +
+                 ", lowres, blurry, jpeg artifacts, bad anatomy, bad hands, extra fingers, missing fingers, "
+                 "extra limbs, deformed, cropped head, worst quality, low quality")
+# Panels: one single picture (no frames, no duplicated figures). Character sheets use BASE_NEGATIVE,
+# because a turnaround sheet IS "multiple views" of one character.
+NEGATIVE_PROMPT = BASE_NEGATIVE + ", duplicate, " + NO_FRAME_TAGS
 
 SHOT_TAGS = {
     "extreme close-up": "extreme close-up, face focus, eyes in focus, detailed face",
@@ -62,6 +74,19 @@ MOOD_TAGS = {
 }
 
 
+# Colour words in a character's tags make SDXL paint that colour even in a "monochrome" picture (a real
+# panel had a bright red scarf). In prompts they become the grey tone they would print as.
+COLOUR_TONES = {"red": "dark", "crimson": "dark", "blue": "dark", "navy": "dark", "purple": "dark",
+                "violet": "dark", "green": "mid-grey", "orange": "mid-grey", "brown": "mid-grey",
+                "yellow": "light", "pink": "light", "golden": "light", "gold": "light", "cyan": "light"}
+
+
+def greyscale_tags(text: str) -> str:
+
+    return re.sub(r"\b(" + "|".join(COLOUR_TONES) + r")\b", lambda m: COLOUR_TONES[m.group(1).lower()], text,
+                  flags=re.IGNORECASE)
+
+
 def expression_for(emotion: str) -> str:
     e = emotion.lower()
     for expression, words in EXPRESSION_WORDS.items():
@@ -96,7 +121,7 @@ def build_prompt(panel: PlannedPanel, direction: DirectedPanel,
         face = EXPRESSION_TAGS[expression] if direction.shot != "establishing" else ""
         # A trained character LoRA is "summoned" by its trigger word, placed first in the group.
         trigger = f"{character.lora.trigger}, " if character.has_lora() else ""
-        parts.append(f"({trigger}{character.tag_prompt()}{', ' + face if face else ''})")
+        parts.append(f"({trigger}{greyscale_tags(character.tag_prompt())}{', ' + face if face else ''})")
     parts += [panel.action.rstrip("."), f"setting: {panel.setting}", direction.composition.rstrip(".")]
     mood = MOOD_TAGS.get(panel.emotion.lower())
     if mood:

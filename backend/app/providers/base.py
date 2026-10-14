@@ -118,6 +118,9 @@ class ImageRequest:
     reference_images: list[Path] = field(default_factory=list)
     # How strongly references steer the image (None = provider default).
     ipadapter_weight: float | None = None
+    # Two-character panels (Phase 6): each reference's character tags, left to right. With these the
+    # provider can keep each look in its own region of the picture instead of blending them.
+    region_prompts: list[str] = field(default_factory=list)
     # Inpainting (kind="inpaint"): repaint only the white area of `mask_image` on `init_image`.
     # `denoise` = how much of the masked area is redrawn (1.0 = from scratch, 0.5 = gentle change).
     init_image: Path | None = None

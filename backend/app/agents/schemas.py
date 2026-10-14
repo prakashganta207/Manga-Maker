@@ -210,11 +210,14 @@ EDITOR_CRITERIA: dict[str, str] = {
     "script_action": "the picture shows the action described in the panel spec",
     "characters": "the right characters are in the panel (nobody missing, nobody extra)",
     "people_count": "the number of people matches the spec (0 for scenery panels)",
-    "character_likeness": "each character's hair, face, outfit and accessories match their reference images",
+    "character_likeness": "each character is recognisable by their distinguishing features (hair shape and tone, "
+                          "outfit, accessory) as in their reference images, and is not mixed up with another character",
     "shot_angle": "the shot type (close-up, wide...) and camera angle (low, high...) match the spec",
     "emotion": "faces and body language show the panel's emotion",
     "anatomy": "hands, faces and limbs are well formed (no extra fingers, melted faces, broken limbs)",
-    "manga_style": "black-and-white manga look: ink lines, screentone, no colour, no photo/3D look, no text",
+    "manga_style": "black-and-white manga look: ink lines, screentone, no colour, no photo/3D look",
+    "no_text": "NO text drawn in the art: no letters, Japanese/garbled writing, signatures, logos, speech bubbles "
+               "or extra panel borders (all lettering is added later in code)",
     "bubble_space": "the composition leaves calm areas (sky, wall, background) where speech bubbles can go",
 }
 
@@ -228,10 +231,28 @@ class EditorScores(BaseModel):
     emotion: int = Field(ge=1, le=5, description=EDITOR_CRITERIA["emotion"])
     anatomy: int = Field(ge=1, le=5, description=EDITOR_CRITERIA["anatomy"])
     manga_style: int = Field(ge=1, le=5, description=EDITOR_CRITERIA["manga_style"])
+    no_text: int = Field(ge=1, le=5, description=EDITOR_CRITERIA["no_text"])
     bubble_space: int = Field(ge=1, le=5, description=EDITOR_CRITERIA["bubble_space"])
+
+    @model_validator(mode="before")
+    @classmethod
+    def older_reviews(cls, data: object) -> object:
+        # Reviews saved before Phase 6 have no "no_text" score (they were never asked): count it as fine.
+        if isinstance(data, dict) and "no_text" not in data and "manga_style" in data:
+            data = {**data, "no_text": 5}
+        return data
 
     def as_dict(self) -> dict[str, int]:
         return {k: getattr(self, k) for k in EDITOR_CRITERIA}
+
+
+class Region(BaseModel):
+    """A box on the panel image, as fractions (0..1) of its width and height."""
+
+    x: float = Field(ge=0.0, le=1.0)
+    y: float = Field(ge=0.0, le=1.0)
+    w: float = Field(gt=0.0, le=1.0)
+    h: float = Field(gt=0.0, le=1.0)
 
 
 class EditorFix(BaseModel):
@@ -246,6 +267,9 @@ class EditorFix(BaseModel):
     ipadapter_weight: float | None = Field(default=None, ge=0.0, le=1.2,
                                            description="New character-reference strength (0.3-1.0), or null to keep")
     new_seed: bool = Field(default=False, description="True to start from different random noise")
+    text_regions: list[Region] = Field(default_factory=list, max_length=4,
+                                       description="Boxes (fractions 0-1 of the panel: x, y, w, h) around text, "
+                                                   "letters, logos or bubbles DRAWN in the art; they get repainted")
 
     @field_validator("prompt_add", "prompt_remove", "negative_add")
     @classmethod
@@ -253,9 +277,15 @@ class EditorFix(BaseModel):
         tags = [" ".join(t.replace(",", " ").split())[:60] for t in v]
         return [t for t in tags if t]
 
+    @field_validator("text_regions")
+    @classmethod
+    def inside_image(cls, v: list[Region]) -> list[Region]:
+        # Small models sometimes give boxes that run off the image: clip them instead of failing.
+        return [Region(x=r.x, y=r.y, w=min(r.w, 1.0 - r.x) or 0.01, h=min(r.h, 1.0 - r.y) or 0.01) for r in v]
+
     def is_empty(self) -> bool:
         return not (self.prompt_add or self.prompt_remove or self.negative_add or self.new_seed
-                    or self.ipadapter_weight is not None)
+                    or self.ipadapter_weight is not None or self.text_regions)
 
 
 class EditorReview(BaseModel):

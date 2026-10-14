@@ -17,7 +17,7 @@ from PIL import Image, ImageChops, ImageOps
 
 from ..providers.base import ImageProvider, ImageRequest
 from ..vision.faces import crop_around, detect_faces, reading_order
-from .prompt_builder import NEGATIVE_PROMPT
+from .prompt_builder import BASE_NEGATIVE
 from .state import EXPRESSIONS, VIEWS, CharacterEntry
 
 # SDXL-friendly wide sizes (~1 megapixel, multiples of 64).
@@ -25,7 +25,7 @@ TURNAROUND_SIZE = (1216, 832)
 EXPRESSION_SIZE = (1536, 640)
 
 SHEET_STYLE = "monochrome, greyscale, manga, clean lineart, flat shading, simple white background, masterpiece"
-SHEET_NEGATIVE = NEGATIVE_PROMPT + ", different characters, scenery, background objects, cropped, panel border"
+SHEET_NEGATIVE = BASE_NEGATIVE + ", different characters, scenery, background objects, cropped, panel border"
 
 
 def turnaround_prompt(character: CharacterEntry) -> str:

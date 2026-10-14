@@ -27,9 +27,28 @@ import httpx
 from PIL import Image
 
 from ..comfy.client import ComfyClient
-from ..comfy.workflows import add_controlnet, add_loras, build_workflow
+from ..comfy.workflows import add_controlnet, add_loras, add_regional, build_workflow
 from ..config import Settings
 from .base import ImageProvider, ImageRequest, ProviderError
+
+
+def region_masks(width: int, height: int, folder: Path, overlap: float = 0.16) -> list[Path]:
+    """Left and right character regions as soft greyscale masks (white = that character's area).
+    The prompt builder puts the first character on the left, the second on the right; the middle
+    band fades from one to the other so the two halves join without a visible seam."""
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for side in ("left", "right"):
+        path = folder / f"region_{side}_{width}x{height}.png"
+        if not path.exists():
+            row = []
+            for x in range(width):
+                t = x / max(1, width - 1)                       # 0 at the left edge, 1 at the right edge
+                left = min(1.0, max(0.0, (0.5 + overlap / 2 - t) / overlap))
+                row.append(round(255 * (left if side == "left" else 1 - left)))
+            Image.frombytes("L", (width, 1), bytes(row)).resize((width, height)).save(path)
+        paths.append(path)
+    return paths
 
 
 class ComfyUIImageProvider(ImageProvider):
@@ -99,6 +118,16 @@ class ComfyUIImageProvider(ImageProvider):
             if name == "ipadapter_2ref":
                 values["reference_image_2"] = self._upload(request.reference_images[1])
         workflow = build_workflow(name, values, self.workflow_dir)
+        if name == "ipadapter_2ref" and len(request.region_prompts) >= 2 and self.settings.regional_ipadapter != "off":
+            if self.comfy.capabilities().has_regional:
+                masks = [self._upload(path) for path in region_masks(request.width, request.height,
+                                                                     self.settings.output_dir / "_region_masks")]
+                # Regions don't compete for the same pixels, so each reference keeps (almost) full weight.
+                workflow = add_regional(workflow, masks=masks, prompts=request.region_prompts[:2],
+                                        weight=round(weight * 0.9, 3))
+                name += "+regional"
+            else:
+                self._warn("Regional nodes missing in ComfyUI: two-character panels blend both references")
         if request.loras:
             installed = self.comfy.capabilities().loras
             usable = [(n, w) for n, w in request.loras if n in installed]

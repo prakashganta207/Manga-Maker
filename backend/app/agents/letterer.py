@@ -22,6 +22,7 @@ fitted to the space. The result is a set of editable layers: you can move anythi
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +40,31 @@ GRID = 13            # candidate positions per axis
 EDGE = 10            # px from the panel border
 GAP = 8              # px between bubbles
 FACE_PAD = 0.12      # faces are padded by 12% before checking overlaps
+SPLIT_WORDS = {"narration": 20, "speech": 16, "shout": 12, "thought": 16}   # more words -> a second box
+
+
+def split_text(text: str, limit: int) -> list[str]:
+    """Split a long caption/line into boxes of at most `limit` words, at sentence ends if possible,
+    then at commas, then in the middle. Manga letterers do the same: two small balloons read better
+    than one huge one, and nothing ever has to be cut with "...".
+    """
+    if len(text.split()) <= limit:
+        return [text]
+    pieces = [p for p in re.split(r"(?<=[.!?…])\s+", text.strip()) if p]
+    if len(pieces) == 1:
+        pieces = [p for p in re.split(r"(?<=[,;:])\s+", text.strip()) if p]
+    chunks: list[str] = []
+    for piece in pieces:
+        while len(piece.split()) > limit:          # one long sentence: split it in the middle
+            words = piece.split()
+            half = max(limit // 2, min(limit, (len(words) + 1) // 2))
+            chunks.append(" ".join(words[:half]))
+            piece = " ".join(words[half:])
+        if chunks and len(f"{chunks[-1]} {piece}".split()) <= limit:
+            chunks[-1] = f"{chunks[-1]} {piece}"
+        else:
+            chunks.append(piece)
+    return chunks
 
 
 @dataclass
@@ -49,6 +75,60 @@ class PanelContext:
     busy: "BusyMap"
     shot: str = "medium"
     notes: list[str] = field(default_factory=list)
+    walls: list[Rect] = field(default_factory=list)   # panel borders the image model drew inside the art
+
+
+def _longest_runs(dark: "np.ndarray") -> tuple["np.ndarray", "np.ndarray"]:
+    """Per column: length and end row of the longest unbroken vertical run of dark pixels."""
+    import numpy as np
+
+    run = np.zeros(dark.shape[1], dtype=np.int32)
+    best = np.zeros_like(run)
+    end = np.zeros_like(run)
+    for y in range(dark.shape[0]):
+        run = (run + 1) * dark[y]
+        longer = run > best
+        best = np.where(longer, run, best)
+        end = np.where(longer, y, end)
+    return best, end
+
+
+def art_dividers(visible: Image.Image | None, rect: Rect, min_share: float = 0.4) -> list[Rect]:
+    """Find panel borders the image model drew INSIDE the art ("split screen" / a page of mini panels).
+    A bubble across one looks like it crosses a gutter, so the Letterer treats them as walls.
+
+    How: a drawn border is a long, thin, straight dark line. For every column (and row) we measure the
+    longest unbroken run of dark pixels; a border has a run over `min_share` of the picture while the
+    columns a few pixels to each side don't (that rules out big dark areas like hair or night sky).
+    Returns rects in page coordinates covering each line segment (+ a small margin)."""
+    if visible is None:
+        return []
+    import numpy as np
+
+    grey = np.asarray(visible.convert("L").resize((rect.w // 2, rect.h // 2), Image.Resampling.NEAREST))
+    dark = (grey < 90).astype(np.int32)
+    walls: list[Rect] = []
+    for vertical in (True, False):
+        grid = dark if vertical else dark.T
+        best, end = _longest_runs(grid)
+        length = grid.shape[0]
+        count = grid.shape[1]
+        margin = int(count * 0.06)          # ignore the outer edge (the real panel border is there)
+        found: list[tuple[int, int, int]] = []
+        for i in range(margin, count - margin):
+            if best[i] < min_share * length:
+                continue
+            side = max(best[max(0, i - 5)], best[min(count - 1, i + 5)])
+            if side > 0.5 * best[i]:
+                continue                     # part of a wide dark area, not a thin line
+            if found and i - found[-1][0] <= 3:
+                continue                     # same line, a pixel or two over
+            found.append((i, int(end[i] - best[i] + 1), int(end[i] + 1)))
+        for i, start, stop in found:
+            pos, a, b = i * 2, start * 2, stop * 2
+            walls.append(Rect(rect.x + pos - 6, rect.y + a, 12, b - a) if vertical
+                         else Rect(rect.x + a, rect.y + pos - 6, b - a, 12))
+    return walls
 
 
 class BusyMap:
@@ -146,6 +226,8 @@ def choose_spot(ctx: PanelContext, bw: int, bh: int, placed: list[Rect], previou
             box = Rect(area.x + round(i * (area.w - bw) / (GRID - 1)), area.y + round(j * (area.h - bh) / (GRID - 1)), bw, bh)
             if any(box.intersects(p.inset(-GAP)) for p in placed):
                 continue
+            if any(box.intersects(wall) for wall in ctx.walls):
+                continue
             on_face = sum(_overlap_area(box, f) for f in faces) / max(1, box.w * box.h)   # share of the bubble on faces
             if on_face and not allow_faces:
                 continue
@@ -198,20 +280,29 @@ def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images
         image = images.get(panel.panel_number)
         shot = shots.get(panel.panel_number, "medium")
         faces = panel_faces(image, slot, inner, len(panel.characters), shot)
-        ctx = PanelContext(panel, inner, faces, BusyMap(_visible(image, slot, inner), inner), shot)
+        visible = _visible(image, slot, inner)
+        ctx = PanelContext(panel, inner, faces, BusyMap(visible, inner), shot, walls=art_dividers(visible, inner))
+        if ctx.walls:
+            ctx.notes.append(f"panel {panel.panel_number}: {len(ctx.walls)} panel border(s) drawn inside the art; "
+                             "bubbles kept off them")
         faces_by_panel[panel.panel_number] = [[(f.x - inner.x) / inner.w, (f.y - inner.y) / inner.h,
                                                f.w / inner.w, f.h / inner.h, 1.0 if f.detected else 0.0] for f in faces]
         placed: list[Rect] = []
         previous = -1.0
-        items: list[tuple[str, str, str | None]] = []
+        items: list[tuple[str, str, str | None, bool]] = []      # kind, text, speaker, first box of the line
         if panel.narration:
-            items.append(("narration", panel.narration, None))
+            items += [("narration", part, None, i == 0)
+                      for i, part in enumerate(split_text(panel.narration, SPLIT_WORDS["narration"]))]
         mood = panel.emotion.lower()
         for line in panel.dialogue:
             shout = line.text.rstrip().endswith("!") and any(m in mood for m in SHOUT_MOODS)
-            items.append(("shout" if shout else "speech", line.text.upper() if not has_cjk(line.text) else line.text,
-                          line.speaker))
-        for kind, text, speaker in items:
+            kind = "shout" if shout else "speech"
+            text = line.text.upper() if not has_cjk(line.text) else line.text
+            items += [(kind, part, line.speaker, i == 0) for i, part in enumerate(split_text(text, SPLIT_WORDS[kind]))]
+        if len(items) > len(panel.dialogue) + (1 if panel.narration else 0):
+            ctx.notes.append(f"panel {panel.panel_number}: long text split over "
+                             f"{len(items)} boxes (never cut)")
+        for kind, text, speaker, first in items:
             path = font_for(text, font_path)
             text = safe_text(text, path)
             is_vertical = kind != "narration" and (vertical == "on" or (vertical == "auto" and has_cjk(text)))
@@ -241,7 +332,7 @@ def letter_page(page: PlannedPage, slots: list[Rect], inners: list[Rect], images
             if forced:
                 ctx.notes.append(f"panel {panel.panel_number}: '{text[:20]}' had to overlap the art (no free space)")
             tail = None
-            if kind in ("speech", "shout") and speaker:
+            if kind in ("speech", "shout") and speaker and first:     # follow-up boxes of a line: no tail
                 if face is not None:
                     target = (face.center[0], face.y + face.h * 0.75)      # toward the mouth / chin
                     tip = tail_tip(box, target, inner)

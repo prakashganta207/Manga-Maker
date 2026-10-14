@@ -128,3 +128,49 @@ def add_loras(workflow: dict[str, Any], loras: list[tuple[str, float]], checkpoi
             if isinstance(value, list) and len(value) == 2 and value[0] == checkpoint and value[1] in (0, 1):
                 node["inputs"][key] = [previous, value[1]]      # model (0) and CLIP (1); the VAE (2) stays
     return wf
+
+
+REGION_NODES = 80   # node ids 80+ are the regional masks / prompts
+
+
+def add_regional(workflow: dict[str, Any], *, masks: list[str], prompts: list[str], weight: float,
+                 ipadapters: tuple[str, ...] = ("12", "14"), sampler: str = "3") -> dict[str, Any]:
+    """Two characters in one panel without their looks blending ("regional conditioning").
+
+    Without this, both IP-Adapter references act on the WHOLE picture, so hair and outfits mix and the
+    model often draws two copies of one character. Here each character gets a region (a soft mask:
+    left / right part of the panel, where the prompt builder places them):
+    - IP-Adapter: each reference only steers attention inside its own mask (`attn_mask`), so both can
+      use the full weight instead of 0.65x each;
+    - prompt: each character's fixed bible tags are encoded separately and applied only inside their
+      mask (ConditioningSetMask), on top of the normal whole-panel prompt (ConditioningCombine).
+    `masks` = uploaded mask image names (white = the character's area), `prompts` = their tags.
+    """
+    wf = copy.deepcopy(workflow)
+    ksampler = wf[sampler]["inputs"]
+    positive = ksampler["positive"]
+    clip = wf[positive[0]]["inputs"].get("clip", ["4", 1])
+    # The whole-panel prompt keeps the scene, shot and style but loses the character groups: tags in the
+    # global prompt act on EVERY pixel, so the stronger character's look (e.g. silver hair) would win in
+    # both regions. Each character's group goes only into its own region below.
+    text = wf[positive[0]]["inputs"].get("text")
+    if isinstance(text, str):
+        for prompt in prompts:
+            text = text.replace(f"({prompt})", "")
+        wf[positive[0]]["inputs"]["text"] = re.sub(r"(,\s*)+", ", ", text).strip(", ")
+    combined = positive
+    for index, (mask, prompt) in enumerate(zip(masks, prompts)):
+        base = REGION_NODES + index * 4
+        load, encode, masked, combine = (str(base + k) for k in range(4))
+        wf[load] = {"class_type": "LoadImageMask", "inputs": {"image": mask, "channel": "red"}}
+        if index < len(ipadapters) and ipadapters[index] in wf:
+            wf[ipadapters[index]]["inputs"].update(attn_mask=[load, 0], weight=weight)
+        wf[encode] = {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": clip}}
+        wf[masked] = {"class_type": "ConditioningSetMask",
+                      "inputs": {"conditioning": [encode, 0], "mask": [load, 0], "strength": 1.0,
+                                 "set_cond_area": "default"}}
+        wf[combine] = {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": combined,
+                                                                       "conditioning_2": [masked, 0]}}
+        combined = [combine, 0]
+    ksampler["positive"] = combined
+    return wf

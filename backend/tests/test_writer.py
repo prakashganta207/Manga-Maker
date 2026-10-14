@@ -143,3 +143,43 @@ def test_graph_gate_stops_run(tmp_path, story, settings):
     ctx = Ctx(settings=settings, llm=MockLLMProvider(), image=MockImageProvider(), job_dir=tmp_path)
     project = run_graph(new_project(story), writer_nodes(), ctx, gate_after="writer_beats", gate=lambda p: False)
     assert project.beat_sheet is not None and project.page_plan is None
+
+
+# ----------------------------------------------------------------------------- Phase 6: real-model fixes
+def _plan_with(panel_overrides: dict) -> tuple[PagePlan, object]:
+    project = new_project(ACTION)
+    write_beat_sheet(project, MockLLMProvider())
+    sheet = project.beat_sheet
+    panel = {"panel_number": 1, "beat": sheet.beats[0].id, "purpose": "p", "size": "medium", "characters": [],
+             "action": "x", "setting": "roof", "emotion": "tense", **panel_overrides}
+    return PagePlan.model_validate({"pages": [{"page_number": 1, "panels": [panel]}]}), sheet
+
+
+def test_empty_characters_are_filled_from_action_and_speakers():
+    # Qwen 7B left `characters` empty on every panel: nobody would have been drawn.
+    plan, sheet = _plan_with({"action": "AYA CHASES KENJI ACROSS THE ROOF",
+                              "dialogue": [{"speaker": "Kenji", "text": "Catch me!"}]})
+    notes = normalise_page_plan(plan, sheet, {})
+    panel = plan.pages[0].panels[0]
+    assert panel.characters == ["Aya", "Kenji"]
+    assert panel.action == "Aya chases Kenji across the roof"      # all-caps fixed, names keep capitals
+    assert any("characters" in n for n in notes) and any("sentence case" in n for n in notes)
+
+
+def test_long_narration_is_sent_back_as_a_caption_request():
+    long = " ".join(["word"] * 35)
+    plan, sheet = _plan_with({"characters": ["Kenji"], "narration": long})
+    problems = check_page_plan(plan, sheet, 2, 6)
+    assert any("short caption" in p for p in problems)
+    ok, _ = _plan_with({"characters": ["Kenji"], "narration": "Midnight. The market never sleeps."})
+    assert not any("caption" in p for p in check_page_plan(ok, sheet, 2, 6))
+
+
+def test_mock_writer_titles_and_captions_look_real():
+    project = new_project(ACTION)
+    write_beat_sheet(project, MockLLMProvider())
+    assert "'s Story" not in project.title and project.title.startswith("The ")
+    plan_pages(project, MockLLMProvider())
+    for _, panel in project.page_plan.all_panels():
+        if panel.narration:
+            assert "…" not in panel.narration and len(panel.narration.split()) <= 20

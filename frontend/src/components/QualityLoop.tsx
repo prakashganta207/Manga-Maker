@@ -15,7 +15,7 @@ import {
 } from "@/lib/api";
 import { SHOT_ABBR } from "./LayoutThumb";
 
-// The Editor's nine criteria, in the order it grades them.
+// The Editor's ten criteria, in the order it grades them.
 export const CRITERIA: { id: Criterion; label: string; hint: string }[] = [
   { id: "script_action", label: "Action", hint: "shows the action in the panel spec" },
   { id: "characters", label: "Characters", hint: "the right characters, nobody missing or extra" },
@@ -24,7 +24,8 @@ export const CRITERIA: { id: Criterion; label: string; hint: string }[] = [
   { id: "shot_angle", label: "Shot / angle", hint: "shot type and camera angle match the Director" },
   { id: "emotion", label: "Emotion", hint: "faces and body language show the emotion" },
   { id: "anatomy", label: "Anatomy", hint: "hands, faces, limbs well formed" },
-  { id: "manga_style", label: "Manga style", hint: "black and white ink, screentone, no colour or text" },
+  { id: "manga_style", label: "Manga style", hint: "black and white ink, screentone, no colour" },
+  { id: "no_text", label: "No drawn text", hint: "no letters, fake bubbles, logos or panel borders in the art" },
   { id: "bubble_space", label: "Bubble space", hint: "calm areas left for speech bubbles" },
 ];
 

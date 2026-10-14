@@ -15,20 +15,23 @@ Phase 4 editor actions (instructions, inpainting), which start a new "round".
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
+from ..geometry import Rect
 from ..providers.base import ImageRequest
 from .editor import review_panel
 from .history import panel_target, record_panel
 from .graph import Ctx
 from .quality import QualityConfig, apply_fix, best_attempt, budget_problem, combine
 from .runner import AgentFailed
-from .schemas import DirectedPanel, EditorFix, PlannedPanel
+from .prompt_builder import NO_FRAME_TAGS, NO_TEXT_TAGS
+from .schemas import DirectedPanel, EditorFix, EditorReview, PlannedPanel, Region
 from .state import MangaProject, PanelAttempt, PanelPrompt, PanelResult
 
 log = logging.getLogger("manga.redraw")
@@ -58,6 +61,24 @@ def attempt_path(job_dir: Path, page: int, panel: int, attempt: int) -> Path:
     return job_dir / "panels" / f"p{page:02d}_{panel:02d}_a{attempt}.png"
 
 
+def region_prompts(p: MangaProject, spec: PanelPrompt, prompt: str) -> list[str]:
+    """Each referenced character's tag group exactly as it appears in the prompt ("(tags, expression)"
+    without the brackets), in reference order (left, right). Regional prompting moves these groups out of
+    the whole-panel prompt into each character's region. [] if a group can't be found."""
+    from .prompt_builder import greyscale_tags
+
+    groups = re.findall(r"\(([^()]*)\)", prompt)
+    found = []
+    for label in spec.reference_kinds:
+        entry = p.character(label.split(":")[0].strip())
+        tags = greyscale_tags(entry.tag_prompt()) if entry else None
+        group = next((g for g in groups if tags and tags in g), None)
+        if group is None:
+            return []
+        found.append(group)
+    return found
+
+
 def default_generator(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: PlannedPanel,
                       directed: DirectedPanel) -> Generator:
     from .storyboard import control_for  # late import (storyboard imports graph/state only)
@@ -68,6 +89,7 @@ def default_generator(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Pla
             prompt=draw.prompt, negative_prompt=draw.negative_prompt, width=spec.width, height=spec.height,
             seed=draw.seed, kind="panel", reference_images=[ctx.job_dir / r for r in spec.references],
             ipadapter_weight=draw.ipadapter_weight, loras=list(spec.loras),
+            region_prompts=region_prompts(p, spec, draw.prompt) if len(spec.references) >= 2 else [],
             metadata={"page": spec.page, "panel": spec.panel, "shot": directed.shot, "angle": directed.angle,
                       "characters": list(planned.characters), "mood": planned.emotion, "attempt": attempt},
             **control,
@@ -94,6 +116,71 @@ def score_consistency(p: MangaProject, ctx: Ctx, image: Path, characters: list[s
     return scores, scorer.method
 
 
+def drawn_borders(image: Path) -> int:
+    """How many panel borders the image model drew inside the art (0 = one clean picture)."""
+    from .letterer import art_dividers   # late import (letterer imports pipeline helpers)
+
+    try:
+        with Image.open(image) as img:
+            return len(art_dividers(img, Rect(0, 0, img.width, img.height)))
+    except OSError:
+        return 0
+
+
+def flag_drawn_borders(review: EditorReview, count: int) -> EditorReview:
+    """A code check the Editor sometimes misses: the model drew a page of mini panels ("split screen").
+    That always fails (bubbles would cross the drawn gutters), and the fix is a new composition."""
+    scores = review.scores.model_copy(update={"no_text": min(review.scores.no_text, 2)})
+    fix = review.fix.model_copy(update={
+        "negative_add": list(dict.fromkeys([*review.fix.negative_add, "multiple panels", "panel border",
+                                            "split screen"]))[:8],
+        "new_seed": True})
+    problem = f"The art is split by {count} drawn panel border(s) (a page of small panels instead of one picture)."
+    return review.model_copy(update={"scores": scores, "verdict": "fail", "fix": fix,
+                                     "problems": [*review.problems, problem][:8]})
+
+
+def text_cleanup_target(review: EditorReview, min_criterion: int) -> list[Region]:
+    """Text regions to repaint with an inpaint pass, when drawn text is the ONLY serious problem
+    (otherwise a full redraw with "no text" negatives fixes everything at once)."""
+    if not review.fix.text_regions or review.scores.no_text > min_criterion:
+        return []
+    others = {k: v for k, v in review.scores.as_dict().items() if k not in ("no_text", "bubble_space")}
+    return list(review.fix.text_regions) if all(v > min_criterion for v in others.values()) else []
+
+
+def text_mask(size: tuple[int, int], regions: list[Region], grow: float = 0.04) -> Image.Image:
+    """White boxes (grown a little, so the edges of the letters are inside) on black, at the panel's size."""
+    mask = Image.new("L", size, 0)
+    draw = ImageDraw.Draw(mask)
+    w, h = size
+    for r in regions:
+        draw.rectangle((max(0, (r.x - grow) * w), max(0, (r.y - grow) * h),
+                        min(w, (r.x + r.w + grow) * w), min(h, (r.y + r.h + grow) * h)), fill=255)
+    return mask
+
+
+def text_cleanup_generator(ctx: Ctx, spec: PanelPrompt, base: Path, regions: list[Region]) -> Generator:
+    """Inpaint only the boxes around drawn text (same prompt, strong "no text" negative), keeping the rest
+    of a good drawing pixel-identical."""
+    def generate(draw: DrawSettings, attempt: int) -> tuple[Image.Image, dict[str, Any]]:
+        with Image.open(base) as img:
+            size = img.size
+        mask_path = base.with_name(base.stem + "_textmask.png")
+        text_mask(size, regions).save(mask_path)
+        negative = draw.negative_prompt if "japanese text" in draw.negative_prompt else             f"{draw.negative_prompt}, {NO_TEXT_TAGS}"
+        image = ctx.image.generate(ImageRequest(
+            prompt=draw.prompt, negative_prompt=negative, width=size[0], height=size[1], seed=draw.seed,
+            kind="inpaint", init_image=base, mask_image=mask_path, denoise=0.85,
+            metadata={"page": spec.page, "panel": spec.panel, "region": "drawn text", "attempt": attempt}))
+        info = dict(getattr(ctx.image, "last_info", {}) or {})
+        info.setdefault("workflow", "inpaint")
+        info.update(mask=mask_path.relative_to(ctx.job_dir).as_posix(), base=base.relative_to(ctx.job_dir).as_posix(),
+                    region="drawn text cleanup", regions=[r.model_dump() for r in regions])
+        return image, info
+    return generate
+
+
 def review_attempt(p: MangaProject, ctx: Ctx, attempt: PanelAttempt, spec: PanelPrompt, planned: PlannedPanel,
                    directed: DirectedPanel, cfg: QualityConfig) -> None:
     """Ask the Editor (unless disabled / out of budget) and compute the combined quality score."""
@@ -116,6 +203,10 @@ def review_attempt(p: MangaProject, ctx: Ctx, attempt: PanelAttempt, spec: Panel
         p.warn("Some panels could not be reviewed by the Editor (see the Quality loop)")
         return
     p.add_step(step)
+    borders = drawn_borders(ctx.job_dir / attempt.image)
+    if borders:
+        review = flag_drawn_borders(review, borders)
+        step.notes.append(f"code check: {borders} panel border(s) drawn inside the art -> fail")
     attempt.review = review
     # Only real CLIP similarities vote: the "simple" pixel fallback measures layout, not likeness.
     clip = attempt.consistency if attempt.consistency_method == "clip" else {}
@@ -150,12 +241,14 @@ def run_quality_loop(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Plan
     draw = start or DrawSettings.from_spec(spec)
     this_round: list[PanelAttempt] = []
     stop_reason = ""
+    cleanup: Generator | None = None        # set when the next attempt only repaints drawn text
 
     for index in range(max_attempts):
         number = len(result.attempts) + 1
         say(f"page {spec.page} panel {spec.panel}: drawing attempt {index + 1}")
         started = time.monotonic()
-        image, info = generator(draw, number)
+        image, info = (cleanup or generator)(draw, number)
+        cleanup = None
         seconds = round(time.monotonic() - started, 2)
         path = attempt_path(ctx.job_dir, spec.page, spec.panel, number)
         image.save(path)
@@ -194,10 +287,16 @@ def run_quality_loop(p: MangaProject, ctx: Ctx, spec: PanelPrompt, planned: Plan
         fix = attempt.review.fix
         if look_locked:
             fix = fix.model_copy(update={"ipadapter_weight": None, "prompt_remove": []})
+        regions = text_cleanup_target(attempt.review, cfg.min_criterion)
+        if regions:
+            # Only drawn text is wrong: repaint those boxes instead of throwing away a good drawing.
+            cleanup = text_cleanup_generator(ctx, spec, ctx.job_dir / attempt.image, regions)
+            fix = fix.model_copy(update={"new_seed": False})
         redraw = apply_fix(draw.prompt, draw.negative_prompt, draw.seed, draw.ipadapter_weight, fix,
-                           attempt=number, seed_locked=seed_locked)
+                           attempt=number, seed_locked=seed_locked or bool(regions))
         draw = DrawSettings(redraw.prompt, redraw.negative_prompt, redraw.seed, redraw.ipadapter_weight,
-                            fix_applied=fix, notes=redraw.notes)
+                            fix_applied=fix, notes=redraw.notes + ([f"inpaint {len(regions)} drawn-text region(s)"]
+                                                                   if regions else []))
         p.budget.redraws += 1
         log.info("redraw p%d·%d attempt %d: %s", spec.page, spec.panel, number + 1, redraw.notes)
 

@@ -192,6 +192,7 @@ class PanelResult(BaseModel):
 
 
 BubbleKind = Literal["speech", "thought", "shout", "narration", "sfx"]
+BREAK_OUT = 0.15            # how far a "breaks the panel" bubble may stick out (fraction of the panel)
 
 
 class Bubble(BaseModel):
@@ -214,17 +215,26 @@ class Bubble(BaseModel):
     font_size: int = 26
     vertical: bool = False                    # vertical (top-to-bottom) text, manga style
     order: int = 0                            # reading order within the page
+    # Manga sometimes lets a shout "break the frame" on purpose. Only such bubbles may cross the panel
+    # border (by up to BREAK_OUT of the panel); every other bubble is kept and drawn inside its panel.
+    breaks_panel: bool = False
 
-    @field_validator("x", "y", "w", "h")
+    @field_validator("x", "y")
     @classmethod
-    def clamp(cls, v: float) -> float:
-        return max(0.0, min(1.0, float(v)))
+    def clamp_pos(cls, v: float) -> float:
+        return max(-BREAK_OUT, min(1.0, float(v)))
+
+    @field_validator("w", "h")
+    @classmethod
+    def clamp_size(cls, v: float) -> float:
+        return max(0.02, min(1.0, float(v)))
 
     @model_validator(mode="after")
     def inside_panel(self) -> "Bubble":
         """Keep the whole bubble inside its panel (shift it back in if it sticks out)."""
-        self.w, self.h = max(0.02, self.w), max(0.02, self.h)
-        self.x, self.y = min(self.x, 1 - self.w), min(self.y, 1 - self.h)
+        low, high = (-BREAK_OUT, 1 + BREAK_OUT) if self.breaks_panel else (0.0, 1.0)
+        self.x = max(low, min(self.x, high - self.w))
+        self.y = max(low, min(self.y, high - self.h))
         return self
 
 

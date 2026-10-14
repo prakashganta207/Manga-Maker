@@ -52,7 +52,7 @@ def _env_bool(name: str, default: bool) -> bool:
 
 @dataclass
 class Settings:
-    # auto = first configured of anthropic -> gemini -> openai (compatible) -> mock
+    # auto = first configured of anthropic -> gemini -> openai (compatible) -> ollama -> mock
     llm_provider: str = "auto"
     # auto = comfyui if reachable at COMFYUI_URL, else hosted if configured, else mock
     image_provider: str = "auto"
@@ -64,6 +64,11 @@ class Settings:
     openai_api_key: str = ""
     openai_base_url: str = ""
     openai_model: str = "gpt-4o-mini"
+    # Local models through Ollama's native API (Phase 6): set OLLAMA_MODEL to use it.
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = ""
+    ollama_num_ctx: int = 16384           # context window in tokens (Ollama's 4k default cuts long prompts)
+    ollama_keep_alive: str = "2m"         # how long the model stays in VRAM after a call
     # Optional price override (USD per million tokens) for the cost counter.
     llm_input_price: float | None = None
     llm_output_price: float | None = None
@@ -82,6 +87,7 @@ class Settings:
     ipadapter_weight: float = 0.7
     ipadapter_preset: str = "PLUS (high strength)"
     ipadapter_end_at: float = 0.8
+    regional_ipadapter: str = "auto"      # two-character panels: left/right regions (auto = when nodes exist) | off
 
     hosted_image_api_url: str = ""
     hosted_image_api_key: str = ""
@@ -166,6 +172,10 @@ class Settings:
             openai_api_key=_env("OPENAI_API_KEY"),
             openai_base_url=_env("OPENAI_BASE_URL").rstrip("/"),
             openai_model=_env("OPENAI_MODEL", "gpt-4o-mini") or "gpt-4o-mini",
+            ollama_url=(_env("OLLAMA_URL", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/"),
+            ollama_model=_env("OLLAMA_MODEL"),
+            ollama_num_ctx=max(2048, min(131072, _env_int("OLLAMA_NUM_CTX", 16384))),
+            ollama_keep_alive=_env("OLLAMA_KEEP_ALIVE", "2m") or "2m",
             llm_input_price=float(input_price) if input_price else None,
             llm_output_price=float(output_price) if output_price else None,
             comfyui_url=_env("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/"),
@@ -180,6 +190,7 @@ class Settings:
             ipadapter_weight=max(0.0, min(1.5, _env_float("IPADAPTER_WEIGHT", 0.7))),
             ipadapter_preset=_env("IPADAPTER_PRESET", "PLUS (high strength)"),
             ipadapter_end_at=max(0.1, min(1.0, _env_float("IPADAPTER_END_AT", 0.8))),
+            regional_ipadapter=(_env("REGIONAL_IPADAPTER", "auto").lower() or "auto"),
             hosted_image_api_url=_env("HOSTED_IMAGE_API_URL"),
             hosted_image_api_key=_env("HOSTED_IMAGE_API_KEY"),
             image_base_size=max(256, min(1536, _env_int("IMAGE_BASE_SIZE", 1008))),
@@ -235,6 +246,7 @@ class Settings:
             "anthropic_key_set": bool(self.anthropic_api_key),
             "gemini_key_set": bool(self.gemini_api_key),
             "openai_compatible_set": bool(self.openai_base_url and self.openai_api_key),
+            "ollama_model": self.ollama_model,
             "comfyui_url": self.comfyui_url,
             "hosted_image_configured": bool(self.hosted_image_api_url),
             "max_pages": self.max_pages,

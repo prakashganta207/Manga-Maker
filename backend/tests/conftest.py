@@ -7,6 +7,9 @@ import os
 ORIGINAL_PROVIDERS = {k: os.environ.get(k, "auto") for k in ("LLM_PROVIDER", "IMAGE_PROVIDER")}
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["IMAGE_PROVIDER"] = "mock"
+# The YOLO face detector downloads a model on first use; tests stay offline with the cascade
+# (one opt-in test checks YOLO when the model is already cached).
+os.environ["FACE_DETECTOR"] = "cascade"
 
 import pytest  # noqa: E402
 

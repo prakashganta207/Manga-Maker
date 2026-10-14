@@ -530,6 +530,14 @@ function BubbleInspector({
           />
           Vertical text
         </label>
+        <label className="flex items-center gap-1.5" title="Let this bubble stick out over the panel border (manga 'breaking the frame'). Off = kept inside its panel.">
+          <input
+            type="checkbox"
+            checked={!!bubble.breaks_panel}
+            onChange={(e) => onChange({ ...bubble, breaks_panel: e.target.checked })}
+          />
+          Breaks the panel
+        </label>
       </div>
       <button type="button" className="btn w-full justify-center !border-red-800 text-red-800" onClick={onDelete}>
         Delete layer

@@ -106,6 +106,7 @@ export default function JobView({ id, initialTab }: { id: string; initialTab?: T
             {job.busy ? ` · ${job.busy}…` : ""}
           </p>
         </div>
+        <JobControls job={job} onChange={setJob} />
         <nav className="flex flex-wrap gap-2" aria-label="Job views">
           {tabs.map((t) => (
             <button
@@ -200,5 +201,31 @@ function StageRow({ stage }: { stage: Stage }) {
       </div>
       <span className="text-right font-mono text-sm">{Math.round(stage.progress * 100)}%</span>
     </li>
+  );
+}
+
+// Cancel a queued/running job (it stops between two steps) or resume a stopped one from where it was.
+function JobControls({ job, onChange }: { job: Job; onChange: (job: Job) => void }) {
+  const [busy, setBusy] = useState(false);
+  const active = job.status === "queued" || job.status === "running" || !!job.busy;
+  const stopped = job.status === "cancelled" || job.status === "failed";
+  if (!active && !stopped) return null;
+  async function act(fn: (id: string) => Promise<Job>) {
+    setBusy(true);
+    try {
+      onChange(await fn(job.id));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return active ? (
+    <button type="button" className="btn !border-red-800 text-red-800" disabled={busy || job.busy === "cancelling..."}
+      onClick={() => act(api.cancelJob)}>
+      ■ Cancel
+    </button>
+  ) : (
+    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => act(api.resumeJob)}>
+      ▶ Resume
+    </button>
   );
 }

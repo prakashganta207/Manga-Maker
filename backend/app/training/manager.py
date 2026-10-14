@@ -23,7 +23,7 @@ from .lora import TrainingError, resolve_trainer, train_character_lora
 
 log = logging.getLogger("manga.training")
 
-EVAL_PROMPT = "monochrome, greyscale, manga, comic panel, medium shot, eye level, solo, ({tags}), standing, looking at viewer, simple background, ink lineart, screentone shading, masterpiece, best quality"
+EVAL_PROMPT = "monochrome, greyscale, manga style illustration, medium shot, eye level, solo, ({tags}), standing, looking at viewer, simple background, ink lineart, screentone shading, masterpiece, best quality"
 EVAL_SEEDS = (101, 202)
 
 

@@ -7,6 +7,7 @@
     python scripts/tasks.py frontend  # frontend only
     python scripts/tasks.py sample    # run samples/stories/*.txt -> samples/output/
     python scripts/tasks.py comfyui   # start the in-project ComfyUI (comfyui/, see SETUP_COMFYUI.md)
+    python scripts/tasks.py ollama    # start a project-local Ollama on :11435 (models in tools/ollama/)
     python scripts/tasks.py demo      # final 2-chapter run -> samples/demo (add --train-lora by hand)
 
 Ports: BACKEND_PORT (default 8000) and FRONTEND_PORT (default 3000) env vars.
@@ -122,6 +123,25 @@ def comfyui() -> None:
          "--disable-pinned-memory"], folder)
 
 
+def ollama() -> None:
+    """Start Ollama (a local LLM server, https://ollama.com) with its models stored inside the project.
+
+    Settings for an 8 GB GPU shared with ComfyUI: flash attention + an 8-bit KV cache roughly halve the
+    memory the context window needs, so Qwen3-VL 8B fits on the GPU with an 8k context; only one model
+    is loaded at a time. Pull the model once with: OLLAMA_HOST=127.0.0.1:11435 ollama pull qwen3-vl:8b
+    """
+    exe = shutil.which("ollama")
+    if not exe:
+        print("Ollama is not installed (https://ollama.com/download).")
+        sys.exit(1)
+    folder = ROOT / "tools" / "ollama"
+    (folder / "models").mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "OLLAMA_HOST": os.environ.get("OLLAMA_HOST", "127.0.0.1:11435"),
+           "OLLAMA_MODELS": str(folder / "models"), "OLLAMA_FLASH_ATTENTION": "1",
+           "OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_NUM_PARALLEL": "1"}
+    run([exe, "serve"], folder, env=env)
+
+
 TASKS = {
     "install": install,
     "test": test,
@@ -130,6 +150,7 @@ TASKS = {
     "frontend": lambda: run(frontend_cmd(), FRONTEND, env=frontend_env()),
     "sample": sample,
     "comfyui": comfyui,
+    "ollama": ollama,
     "demo": lambda: run([python(), ROOT / "scripts" / "make_demo.py"], ROOT),
 }
 

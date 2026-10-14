@@ -107,7 +107,7 @@ def test_panels_use_ipadapter_with_emotion_matched_references(story, settings, t
     project = run_project(new_project(story, "job", settings), settings=settings, job_dir=tmp_path, image=provider)
     assert project.status == "done"
 
-    sheets = [w for w in fake.workflows if w["5"]["inputs"]["width"] in (1216, 1536)]
+    sheets = [w for w in fake.workflows if w.get("5", {}).get("inputs", {}).get("width") in (1216, 1536)]
     assert sheets and all("12" not in w for w in sheets)                       # character sheets: plain txt2img
     with_refs = [p for p in project.prompts if p.references]
     assert with_refs, "panels with main characters must carry reference images"
@@ -121,10 +121,12 @@ def test_panels_use_ipadapter_with_emotion_matched_references(story, settings, t
             assert kind in (wanted, "front")                                   # matching expression if any
             assert Path(tmp_path / ref).exists()
     ip_workflows = [w for w in fake.workflows if "12" in w and w["12"]["class_type"] == "IPAdapterAdvanced"]
-    # Every attempt of the quality loop (first drawing + Editor redraws) uses the references.
-    assert len(ip_workflows) == sum(len(project.panel_result(x.page, x.panel).attempts) for x in with_refs)
+    # Every attempt of the quality loop (first drawing + Editor redraws) uses the references, except a
+    # drawn-text cleanup (Phase 6), which only inpaints small boxes of an otherwise good drawing.
+    assert len(ip_workflows) == sum(1 for x in with_refs for a in project.panel_result(x.page, x.panel).attempts
+                                    if a.workflow != "inpaint")
     two_ref = [w for w in ip_workflows if "14" in w]
     for w in two_ref:                                                          # 2 characters: reduced weight
         assert w["12"]["inputs"]["weight"] == pytest.approx(0.65 * 0.65, abs=1e-3)
     assert fake.freed >= 2                                                     # VRAM freed between stages
-    assert {r.workflow for r in project.panels} <= {"txt2img", "ipadapter_1ref", "ipadapter_2ref"}
+    assert {r.workflow for r in project.panels} <= {"txt2img", "ipadapter_1ref", "ipadapter_2ref", "inpaint"}

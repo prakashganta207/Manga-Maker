@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 
+from .contrast import contrast_problems, enforce_contrast
 from .runner import AgentStep, run_agent
 from .schemas import CharacterBibleDraft
 from .state import CharacterEntry, MangaProject
@@ -23,11 +24,16 @@ each character listed.
 Rules:
 - Only the story's ORIGINAL characters, with exactly the names given. Never base a design on an existing
   copyrighted character, franchise, celebrity or real person.
-- visual_tags are reused word-for-word in every image prompt, so make them concrete, visual, and
-  distinctive between characters (silhouette, hairstyle and outfit should tell characters apart even
-  in black and white). Describe colours as tones: "jet-black", "white", "light grey", "dark".
-  hair: style + length + tone. eyes: shape/size. outfit: main clothing. accessories / distinguishing_marks:
-  one item each or "none".
+- visual_tags are reused word-for-word in every image prompt, so make them concrete and visual.
+- CONTRAST: readers must tell the main characters apart instantly in black and white, even as small
+  figures. Give every character a different silhouette:
+  * hair: a different SHAPE (e.g. short spiky / long ponytail / bob / twin tails / buzz cut) AND a different
+    TONE that reads in greyscale: one "jet-black", one "white" or "platinum", one "mid-grey" (never two dark
+    or two light-haired characters with the same hair length);
+  * outfit: a different main item (e.g. hooded jacket vs. long coat vs. school uniform);
+  * accessories: one signature item each, all different (scarf, goggles, headband, glasses, ...).
+  Describe colours as tones: "jet-black", "white", "mid-grey", "dark". hair: style + length + tone.
+  eyes: shape/size. distinguishing_marks: one item or "none".
 - description: 1-3 sentences, the canonical look.
 - age_range, body_type, personality: short phrases. expression_range: the expressions this character
   shows in the story (e.g. neutral, happy, angry, sad, surprised).
@@ -67,6 +73,14 @@ def design_characters(project: MangaProject, llm, prices=(None, None),
                 problems.append("give every character a different hair description so they are distinguishable")
             return problems
 
+        mains = {c.name.lower() for c in sheet.main_characters()}
+        others = [(c.name, c.visual_tags) for c in reused if c.name.lower() in mains]
+
+        def contrast(draft: CharacterBibleDraft) -> list[str]:
+            # Main characters (new + reused ones from earlier chapters) must not share key features.
+            designs = [(d.name, d.visual_tags) for d in draft.characters if d.name.lower() in mains]
+            return contrast_problems(others + designs)
+
         listing = [c.model_dump(mode="json") for c in wanted]
         user = (f"<story>\n{project.story}\n</story>\n\n<characters>\n{json.dumps(listing, indent=1)}\n</characters>")
         draft, step = run_agent(
@@ -74,9 +88,11 @@ def design_characters(project: MangaProject, llm, prices=(None, None),
             output_model=CharacterBibleDraft, task="character_bible",
             context={"beat_sheet": {**sheet.model_dump(mode="json"), "characters": listing}},
             inputs_summary={"characters": names, "reused": [c.name for c in reused]},
-            check=check, prices=prices,
+            check=check, soft_check=contrast, prices=prices,
         )
         designs = list(draft.characters)  # names were already made original by the Writer
+        fixed = enforce_contrast(others + [(d.name, d.visual_tags) for d in designs if d.name.lower() in mains])
+        step.notes.extend(f"contrast fix: {n}" for n in fixed)
     else:
         step = AgentStep(agent="character_designer", label="Character bible", status="skipped",
                      notes=["All characters reused from the project's cast"],

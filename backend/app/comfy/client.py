@@ -27,6 +27,7 @@ from ..providers.base import ProviderError
 
 IPADAPTER_NODES = {"IPAdapterUnifiedLoader", "IPAdapterAdvanced"}
 CONTROLNET_NODES = {"ControlNetLoader", "SetUnionControlNetType", "ControlNetApplyAdvanced"}
+REGIONAL_NODES = {"LoadImageMask", "ConditioningSetMask", "ConditioningCombine"}   # all ComfyUI core nodes
 
 
 @dataclass
@@ -49,6 +50,11 @@ class Capabilities:
     def has_controlnet(self) -> bool:
         return CONTROLNET_NODES <= self.nodes and bool(self.controlnet_models)
 
+    @property
+    def has_regional(self) -> bool:
+        """Masked IP-Adapter + masked prompts for two-character panels (Phase 6)."""
+        return self.has_ipadapter and REGIONAL_NODES <= self.nodes
+
     def can_preprocess(self, mode: str) -> bool:
         return {"openpose": "DWPreprocessor", "lineart": "AnimeLineArtPreprocessor"}.get(mode, "") in self.nodes
 
@@ -65,6 +71,7 @@ class Capabilities:
             "ipadapter_ready": self.has_ipadapter,
             "controlnet_models": self.controlnet_models,
             "controlnet_ready": self.has_controlnet,
+            "regional_ready": self.has_regional,
             "pose_preprocessor": self.can_preprocess("openpose"),
             "lineart_preprocessor": self.can_preprocess("lineart"),
             "loras": self.loras,

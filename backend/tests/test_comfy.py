@@ -199,3 +199,43 @@ def test_check_tool_reports_unreachable(monkeypatch, capsys):
     monkeypatch.setenv("COMFYUI_URL", "http://127.0.0.1:9")  # nothing listens on port 9
     assert comfy_check.main([]) == 2
     assert "NOT reachable" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- Phase 6: regional two-character panels
+def test_two_characters_get_their_own_regions(tmp_path):
+    fake = FakeComfy()
+    fake.info.update({n: {"input": {"required": {}}} for n in ("LoadImageMask", "ConditioningSetMask",
+                                                                "ConditioningCombine")})
+    provider = make_provider(fake, ipadapter_weight=0.8, output_dir=tmp_path)
+    refs = [ref_file(tmp_path, "a.png"), ref_file(tmp_path, "b.png")]
+    provider.generate(ImageRequest(prompt="manga, two people, (short spiky jet-black hair), (long white ponytail), rooftop",
+                                   reference_images=refs, width=640, height=448,
+                                   region_prompts=["short spiky jet-black hair", "long white ponytail"]))
+    wf = fake.workflows[0]
+    assert provider.last_info["workflow"] == "ipadapter_2ref+regional"
+    masks = [wf[n]["inputs"]["attn_mask"][0] for n in ("12", "14")]
+    assert masks[0] != masks[1] and all(wf[m]["class_type"] == "LoadImageMask" for m in masks)
+    assert wf["12"]["inputs"]["weight"] == pytest.approx(0.72)              # full-ish weight, not 0.65x
+    texts = [n["inputs"]["text"] for n in wf.values() if n["class_type"] == "CLIPTextEncode"]
+    assert "long white ponytail" in texts
+    # The character groups live only in their regions, not in the whole-panel prompt.
+    assert "manga, two people, rooftop" in texts and not any("(" in t for t in texts)
+    sampler_positive = wf["3"]["inputs"]["positive"][0]
+    assert wf[sampler_positive]["class_type"] == "ConditioningCombine"
+
+
+def test_region_masks_are_soft_left_and_right(tmp_path):
+    from PIL import Image
+    from app.providers.comfyui_image import region_masks
+
+    left, right = (Image.open(p) for p in region_masks(200, 100, tmp_path))
+    assert left.getpixel((5, 50)) == 255 and left.getpixel((195, 50)) == 0
+    assert right.getpixel((195, 50)) == 255 and 0 < right.getpixel((100, 50)) < 255
+
+
+def test_regional_falls_back_when_nodes_are_missing(tmp_path):
+    fake = FakeComfy()
+    provider = make_provider(fake, output_dir=tmp_path)
+    refs = [ref_file(tmp_path, "a.png"), ref_file(tmp_path, "b.png")]
+    provider.generate(ImageRequest(prompt="p", reference_images=refs, region_prompts=["a", "b"]))
+    assert provider.last_info["workflow"] == "ipadapter_2ref" and provider.warnings

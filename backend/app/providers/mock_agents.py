@@ -68,7 +68,7 @@ def build_beat_sheet(story: str, max_beats: int = 12) -> dict[str, Any]:
         "importance": "main" if i < 2 else "supporting",
         "summary": f"Appears in the story as {name}.",
     } for i, name in enumerate(names)]
-    title = f"{names[0]}'s Story" if names[0] != "Hero" else "A Short Story"
+    title = _title_for(story, names)
     return {
         "title": title,
         "logline": _truncate(re.sub(r'"', "", sentences[0]), 280),
@@ -77,6 +77,51 @@ def build_beat_sheet(story: str, max_beats: int = 12) -> dict[str, Any]:
         "climax_beat": climax_index + 1,
         "characters": characters,
     }
+
+
+_STOP = set("""the a an and but or of to in on at by for with from into onto over under as is was were be been
+his her their its him she he they them you your our we it this that there then than not no yes one two all
+every each still just only last first small little whole night day time moment any some said says asked
+shouted yelled whispered looked took gave made came went got know knew what who how why""".split())
+
+
+def _title_for(story: str, names: list[str]) -> str:
+    """A short title from the story's most repeated thing ("The Silver Box"), not "<Name>'s Story".
+    Picks the most frequent noun-like word and keeps the adjective in front of it if it repeats too."""
+    words = re.findall(r"[A-Za-z']+", story)
+    lower = [w.lower() for w in words]
+    skip = _STOP | {n.lower() for n in names}
+    counts: dict[str, int] = {}
+    for w in lower:
+        if len(w) > 2 and w not in skip and not w.endswith(("ly", "ed", "'s")):
+            counts[w] = counts.get(w, 0) + 1
+    if not counts:
+        return "A Short Story"
+    best = max(counts, key=lambda w: (counts[w], -lower.index(w)))
+    pairs: dict[str, int] = {}
+    for prev, cur in zip(lower, lower[1:]):
+        if cur == best and len(prev) > 2 and prev not in skip:
+            pairs[prev] = pairs.get(prev, 0) + 1
+    adjective = max(pairs, key=pairs.get) if pairs else ""
+    return " ".join(["The", *([adjective.title()] if adjective else []), best.title()])
+
+
+def _caption(prose: list[str], limit: int = 20) -> str | None:
+    """A manga caption: the first clause(s) of the narration, at most `limit` words, never cut mid-thought
+    with '...' (the real Writer writes its own captions; this mimics their length)."""
+    text = " ".join(prose).strip()
+    if not text:
+        return None
+    clauses = re.split(r"(?<=[,;.!?])\s+", text)
+    caption = ""
+    for clause in clauses:
+        candidate = f"{caption} {clause}".strip()
+        if len(candidate.split()) > limit:
+            break
+        caption = candidate
+    if not caption:                                   # one very long clause: keep its first words
+        caption = " ".join(clauses[0].split()[:limit])
+    return caption.rstrip(",;: ").rstrip(".") + "."
 
 
 def _sfx_for(text: str) -> list[str]:
@@ -110,7 +155,7 @@ def _panel_from_text(text: str, beat: dict, names: list[str], last_chars: list[s
             for q in quotes:
                 if len(dialogue) < 2:
                     dialogue.append({"speaker": speaker, "text": _truncate(re.sub(r"[,;:]$", ".", q.strip()), 120)})
-    narration = _truncate(" ".join(prose), 110 if dialogue else 140) if prose and beat["kind"] in (
+    narration = _caption(prose, 12 if dialogue else 20) if prose and beat["kind"] in (
         "setup", "quiet", "resolution", "reveal") else None
     return {
         "panel_number": 1, "beat": beat["id"], "purpose": purpose, "size": size,
@@ -228,19 +273,36 @@ def _distinct(options: list[str], name: str, salt: str, used: set[str]) -> str:
     return options[start]
 
 
+def _contrasting(name: str, chosen: list[dict[str, str]]) -> dict[str, str]:
+    """Pick hair / outfit / accessory that share no key feature with characters already designed
+    (the same contrast rule the real Character Designer is checked against)."""
+    from ..agents.contrast import shared_features
+    from ..agents.schemas import VisualTags
+
+    others = [VisualTags(**t) for t in chosen]
+    base = {"eyes": _EYES[_stable_index(name, len(_EYES), "eyes")],
+            "distinguishing_marks": _MARKS[_stable_index(name, len(_MARKS), "marks")]}
+    starts = [_stable_index(name, len(opts), salt) for opts, salt in
+              ((_HAIR, "hair"), (_OUTFIT, "outfit"), (_ACCESSORIES, "acc"))]
+    fallback = None
+    for k in range(len(_HAIR) * len(_OUTFIT)):
+        tags = {**base, "hair": _HAIR[(starts[0] + k) % len(_HAIR)],
+                "outfit": _OUTFIT[(starts[1] + k // len(_HAIR)) % len(_OUTFIT)],
+                "accessories": _ACCESSORIES[(starts[2] + k) % len(_ACCESSORIES)]}
+        fallback = fallback or tags
+        candidate = VisualTags(**tags)
+        if not any(shared_features(o, candidate) for o in others):
+            return tags
+    return fallback
+
+
 def build_character_bible(beat_sheet: dict) -> dict[str, Any]:
     characters = []
-    used_hair: set[str] = set()
-    used_outfit: set[str] = set()
+    chosen: list[dict[str, str]] = []
     for c in beat_sheet["characters"]:
         name = c["name"]
-        tags = {
-            "hair": _distinct(_HAIR, name, "hair", used_hair),
-            "eyes": _EYES[_stable_index(name, len(_EYES), "eyes")],
-            "outfit": _distinct(_OUTFIT, name, "outfit", used_outfit),
-            "accessories": _ACCESSORIES[_stable_index(name, len(_ACCESSORIES), "acc")],
-            "distinguishing_marks": _MARKS[_stable_index(name, len(_MARKS), "marks")],
-        }
+        tags = _contrasting(name, chosen)
+        chosen.append(tags)
         body = _BODY[_stable_index(name, len(_BODY), "body")]
         age = _AGES[_stable_index(name, len(_AGES), "age")]
         characters.append({
@@ -311,6 +373,8 @@ _MOCK_FAILURES = [
      {"ipadapter_weight": 0.85, "new_seed": True}),
     ("bubble_space", "The figures fill the whole frame; there is no calm area for the speech bubbles.",
      {"prompt_add": ["negative space", "simple background"], "new_seed": True}),
+    ("no_text", "Garbled Japanese-looking text is drawn in the top-right corner.",
+     {"negative_add": ["text", "japanese text"], "text_regions": [{"x": 0.68, "y": 0.04, "w": 0.28, "h": 0.22}]}),
 ]
 
 
@@ -331,7 +395,7 @@ def build_editor_review(context: dict[str, Any]) -> dict[str, Any]:
     roll = _stable_index(key, 100, "editor")
     scores = {name: 4 + (_stable_index(key, 2, name) if name not in ("anatomy",) else 0)
               for name in ("script_action", "characters", "people_count", "character_likeness", "shot_angle",
-                           "emotion", "anatomy", "manga_style", "bubble_space")}
+                           "emotion", "anatomy", "manga_style", "no_text", "bubble_space")}
     problems, fix = [], {}
     clip = context.get("consistency") or {}
     if clip and min(clip.values()) < 0.62:

@@ -2,7 +2,7 @@
 
 How a panel is judged (all numbers are configurable in .env):
 
-1. The **Editor** (a vision LLM) grades 9 criteria from 1 to 5. We turn that into one number
+1. The **Editor** (a vision LLM) grades 10 criteria from 1 to 5. We turn that into one number
    between 0 and 1:  editor = mean((score - 1) / 4).  All 4s -> 0.75, all 5s -> 1.0.
 2. The **CLIP consistency score** (Phase 2) compares the panel with each character's reference
    images. Raw CLIP similarities live in a narrow band (~0.6 = unrelated, ~0.9 = same look), so we
