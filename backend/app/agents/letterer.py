@@ -216,6 +216,13 @@ def speaker_face(ctx: PanelContext, speaker: str | None) -> Face | None:
         return None   # an off-panel voice: no tail
     if speaker.lower() in ctx.identities:
         return ctx.identities[speaker.lower()]    # recognised by comparing the face with the references
+    if ctx.identities:
+        # Someone else was recognised (e.g. the speaker's face is hidden): the speaker is the estimated
+        # position farthest from the recognised faces, not whatever the prompt order says.
+        estimates = [f.scaled(1, 1, ctx.rect.x, ctx.rect.y)
+                     for f in estimated_faces(ctx.rect.w, ctx.rect.h, len(names), ctx.shot)]
+        known = [f.center for f in ctx.identities.values()]
+        return max(estimates, key=lambda f: min(math.dist(f.center, k) for k in known))
     ordered = sorted(ctx.faces, key=lambda f: f.x)
     if len(ordered) < len(names):
         ordered = estimated_faces(ctx.rect.w, ctx.rect.h, len(names), ctx.shot)

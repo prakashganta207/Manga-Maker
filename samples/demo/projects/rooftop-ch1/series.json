@@ -1,0 +1,36 @@
+{
+  "project_id": "rooftop-ch1",
+  "title": "The Box That Set It Free",
+  "style_tags": "",
+  "story_so_far": "Kenji, a courier who set free a cosmic force by destroying a silver box, now hides from authorities alongside Aya, the fastest courier and his former rival. After a tense truce over buns and falling drones, they discover the box contained a key that disables all drones in the city. As black trucks and sirens close in, Aya reluctantly allies with Kenji, taking his hand for the first time — a moment of uneasy partnership amid rising danger.",
+  "open_threads": [
+    "What is the true nature of the cosmic force Kenji set free?",
+    "Who are the men in grey coats, and what is their connection to the box?",
+    "Why did Kenji choose to set the box free — was it a sacrifice or a plan?"
+  ],
+  "character_notes": [
+    "Aya now trusts Kenji enough to take his hand — a shift from rivalry to reluctant partnership.",
+    "Kenji reveals the box’s true purpose — it’s a key to disable all drones — changing the stakes of their survival.",
+    "Both characters are now hunted by authorities, forcing them into a shared, dangerous future."
+  ],
+  "chapters": [
+    {
+      "number": 1,
+      "job_id": "rooftop-ch1",
+      "title": "The Box That Set It Free",
+      "status": "done",
+      "summary": "Kenji escapes Aya’s pursuit by releasing a mysterious box into the river, which detonates in a blinding light, leaving Aya stunned and Kenji resigned to his act.",
+      "created_at": "2026-10-14T21:51:43+00:00",
+      "cover": "pages/rtl/page_01.png"
+    },
+    {
+      "number": 2,
+      "job_id": "rooftop-ch2",
+      "title": "The Box That Set It Free, Chapter 2",
+      "status": "done",
+      "summary": "Kenji and Aya, once rivals, form a reluctant alliance after discovering the box’s power — a key to disable all drones — as authorities close in and drones begin falling into the river.",
+      "created_at": "2026-10-14T23:17:40+00:00",
+      "cover": "pages/rtl/page_01.png"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "project_id": "rooftop-ch1",
+  "jobs": [
+    "rooftop-ch1",
+    "rooftop-ch2"
+  ],
+  "title": "The Box That Set It Free",
+  "providers": {
+    "llm": "ollama",
+    "llm_model": "qwen3-vl:8b-instruct",
+    "image": "comfyui"
+  },
+  "real": true,
+  "lora": true,
+  "made_at": "2026-10-15 05:38"
+}

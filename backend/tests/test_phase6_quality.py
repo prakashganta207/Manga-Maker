@@ -278,3 +278,22 @@ def test_narrator_lines_become_captions_and_identified_faces_get_the_tail():
     tip_x = speech.tail[0] * 1000
     assert abs(tip_x - 760) < abs(tip_x - 210)          # nearer Kenji's face (right) than Aya's (left)
     assert any("identified" in n for n in notes)
+
+
+def test_hidden_speaker_gets_the_side_away_from_the_recognised_face():
+    page = PlannedPage.model_validate({"page_number": 1, "panels": [{
+        "panel_number": 1, "beat": 1, "purpose": "p", "size": "large", "characters": ["Aya", "Kenji"],
+        "action": "a", "setting": "s", "emotion": "tense",
+        "dialogue": [{"speaker": "Kenji", "text": "You don't know what's inside!"}]}]})
+    slot = Rect(0, 0, 1000, 700)
+    from app.vision.faces import Face
+    import app.agents.letterer as letterer
+    original = letterer.panel_faces
+    letterer.panel_faces = lambda *a, **k: [Face(700, 100, 120, 120)]      # only Aya's face (right) is visible
+    try:
+        lettering, _ = letter_page(page, [slot], [slot], {1: Image.new("L", (1000, 700), 235)}, {1: "medium"},
+                                   identify=lambda crops, names: ["Aya"])
+    finally:
+        letterer.panel_faces = original
+    speech = lettering.bubbles[0]
+    assert speech.tail is not None and speech.tail[0] < 0.5      # Kenji is on the left, away from Aya
