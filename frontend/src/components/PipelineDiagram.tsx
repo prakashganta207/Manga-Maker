@@ -8,7 +8,7 @@ const STAGES: { icon: string; name: string; who: string; text: string; kind?: "h
   { icon: "⏸", name: "Cast approval", who: "you", text: "Approve, edit or redraw each character. Optional: train a character LoRA.", kind: "human" },
   { icon: "▤", name: "Storyboard", who: "image model", text: "A fast rough per panel → pose skeleton or line art → ControlNet guide.", kind: "code" },
   { icon: "🖌", name: "Artist", who: "SDXL + IP-Adapter", text: "Each panel drawn with the characters' reference images (and LoRAs), one at a time on 8 GB." },
-  { icon: "🔍", name: "Editor", who: "vision LLM", text: "Grades 9 criteria + CLIP likeness. Fails are redrawn with its fix — max 3 tries, budgeted.", kind: "loop" },
+  { icon: "🔍", name: "Editor", who: "vision LLM", text: "Grades 10 criteria + CLIP likeness. Fails are redrawn with its fix — max 3 tries, budgeted.", kind: "loop" },
   { icon: "💬", name: "Letterer", who: "code + face detector", text: "Bubbles in reading order, away from faces, tails aimed at the speaker." },
   { icon: "✋", name: "Your edits", who: "you", text: "Canvas editor: bubbles, “make her angrier”, inpainting, locks, undo / versions.", kind: "human" },
   { icon: "⇩", name: "Export", who: "code", text: "PNG pages, PDF, CBZ for comic readers and a vertical webtoon strip.", kind: "code" },

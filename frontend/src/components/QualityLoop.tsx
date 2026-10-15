@@ -86,7 +86,7 @@ export default function QualityLoop({ project }: { project: MangaProject }) {
           </span>
         </header>
         <p className="max-w-3xl text-sm text-ink/80">
-          A vision LLM (the <b>Editor</b>) looks at every panel next to the character references and grades nine criteria from 1 to
+          A vision LLM (the <b>Editor</b>) looks at every panel next to the character references and grades ten criteria from 1 to
           5. Its grade is combined with the CLIP likeness score; panels below the threshold are redrawn with the Editor&apos;s fix
           (up to {limits.max_attempts ?? 3} attempts). If they still fail, the best attempt is kept and marked for your review.
         </p>

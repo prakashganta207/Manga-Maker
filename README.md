@@ -31,6 +31,15 @@ criteria, lists concrete problems and a machine-applicable fix; code decides pas
 *Honest note: an 8B vision model is a useful but imperfect Editor. Here it was right that Aya was off-model, but
 "short hair" overstates it; see "What I learned".*
 
+**The app** (screens from the real demo; `scripts/ui_screenshots.py` re-captures them):
+
+| | |
+|---|---|
+| ![Quality loop](samples/screenshots/ui_quality_loop.jpg) | ![Canvas editor](samples/screenshots/ui_editor.jpg) |
+| Quality loop: Editor stats, budgets, every attempt with scores and the Editor's reasoning | Canvas editor: editable bubbles, versions, rendered page |
+| ![Agent timeline](samples/screenshots/ui_timeline.jpg) | ![Cast with LoRA](samples/screenshots/ui_cast.jpg) |
+| Agent timeline (the System check bar shows what this machine runs) | Cast: reference sheets, approval, character LoRA before/after |
+
 ### Measured performance
 
 | What | Time | Peak VRAM |
