@@ -96,26 +96,73 @@ nodes, LoRAs, GPU VRAM, kohya, face detector, CLIP). Docker: not installed → u
 | Drawn-gutter check | ~0.03 s per panel | |
 | A full 2-page story (7-8 panels) | ~50 min, ~1950 GPU-seconds | 3 attempts max per panel |
 
-### M3: real character LoRA
-Pending (queued after the comedy run, waits for an idle GPU). The first attempt crashed while kohya loaded SDXL
-(0xC0000005) because the comedy run and ComfyUI were loading models at the same time on 16 GB RAM; the job now
-runs alone with ComfyUI freed and Ollama unloaded.
+### M3: real character LoRA (done)
+`scripts/lora_compare.py --job samples/integration_output/p6/real_action`: Kenji's LoRA trained with kohya and the 8 GB
+settings (rank 16 / alpha 8, 768 px, 600 steps, Adafactor, fp8 base, cached latents + text embeddings) on 8 images
+(3 turnaround views + mirrors + a YOLO face crop + 1 accepted solo panel) in **1718 s (~1.9 s/step, ~3.8 GB VRAM)**.
+File: `backend/output/lora_m3c/projects/212c251d5341/loras/kenji/kenji_lora_v20261015000123.safetensors` (git-ignored,
+`*.safetensors`); settings + scores in `samples/lora_comparison/results.json`, grid `kenji_before_after.png`.
+
+| Test | Without LoRA | With LoRA |
+|---|---|---|
+| Fixed-seed solo test drawings (CLIP vs references) | 0.795 | **0.878** |
+| The same 5 real panels, same seed + ControlNet + references | 0.839 | 0.830 |
+
+Honest reading: the LoRA clearly helps on free compositions; on panels whose layout is pinned by ControlNet and whose
+look is already steered by IP-Adapter it adds little, and in a two-character panel it bleeds Kenji's hair onto the
+other figure (it is not regional). The demo build trained both mains: Kenji 0.801 → 0.879, Aya 0.926 → 0.901 (worse:
+her look was already well carried by IP-Adapter). The first M3 attempt crashed loading SDXL while another run used
+RAM (now runs alone); a second found 0 images because of a relative path (now absolute).
+
+### M4: final real 2-chapter run + demo (done)
+`scripts/make_demo.py --train-lora`, fully real (Qwen3-VL 8B, ComfyUI, vision Editor, kohya LoRAs), then
+`--bundle-only` to re-letter with the final Letterer. Title from the Writer: **"The Box That Set It Free"**.
+
+| | Panels | Accepted / needs review / unreviewed | GPU s | Wall |
+|---|---|---|---|---|
+| Chapter 1 | 6 | 0 / 5 / 1 | 1346 | 36 min |
+| LoRAs (Kenji, Aya) | | | | 20 + 24 min |
+| Chapter 2 (cast, LoRAs and story-so-far reused) | 8 | 4 / 4 / 0 | 1661 | 41 min |
+
+`samples/demo/` (50 MB, `demo.json`: `"real": true, "lora": true`) and `samples/output/rooftop_series/` (18 MB) are
+committed; PNGs are greyscale, no compression beyond that was needed (68 MB total). Demo mode loads it in **0.26 s**
+with mock providers and no GPU (checked with a clean output folder).
+
+**Every final page, looked at by eye.** Good: one consistent black-and-white style, no drawn text or fake bubbles,
+Writer captions, bubbles inside panels, a strong Kenji close-up and establishing shots. Problems seen and what happened:
+- Narration lines given to "Narrator" were speech balloons → **fixed** (captions), re-lettered.
+- A tail pointed at the wrong character (the model swapped left/right) → **fixed** (faces recognised with CLIP;
+  a hidden speaker is aimed away from the recognised faces), re-lettered.
+- Tails crossing captions, repeated SFX → **fixed** in code (applies to new runs; re-lettering applied the tail fix).
+- Over-long Editor lists left a panel unreviewed → **fixed** (trimmed).
+- **Not fixed (image model)**: 5-6 panels are headless torso crops, mostly "establishing" + low-angle shots with
+  character references (aspect ratios match, so it is the composition, not the crop); the Editor flags them all
+  ("needs review") but 3 attempts don't escape them. Ch1 p2: "I SET IT FREE" is said by Kenji but the figure looks
+  like Aya.
+
+### M6: portfolio polish (done)
+README: real results section (mock vs first real run vs Phase 6, quality-loop example, UI screenshots, measured
+performance + quality tables), updated Mermaid diagram (local LLM, 10 criteria, regions, YOLO), Ollama provider,
+Docker untested note, "What I learned" skeleton. `DEMO_SCRIPT.md` (3-minute interview walkthrough).
+`scripts/ui_screenshots.py` captures the UI image sequence (Playwright + Edge, no console errors).
 
 ### Next
-1. Comedy real run (resume), M3 LoRA (`scripts/lora_compare.py`), M4 final demo (`scripts/make_demo.py --train-lora`):
-   queued in `tools/gpu_chain.sh`, each waiting for an idle GPU.
-2. M4: review every final page, commit `samples/demo` + `samples/output/rooftop_series`.
-3. M6: README screenshots from the final demo; UI screenshots of the quality loop and editor.
+1. Composition: steer "establishing" shots with characters toward full figures (e.g. no character references or a
+   "full body" tag for wide shots), or let the Director avoid low-angle establishing shots on dialogue panels.
+2. Regional LoRAs (apply each character's LoRA only in its region) so a LoRA doesn't bleed onto the other character.
+3. A cloud LLM key for a sharper Editor (the 8B Editor is harsh on likeness: most failures are `character_likeness`
+   at 2 while CLIP says the look matches).
+4. Fill in "What I learned" in the README.
 
 ### Known issues
-- Two-character panels are the weak spot: 4 of the 5 "needs review" panels in the real runs; the model favours the
-  first-listed character and sometimes drops or merges the second one.
-- The 8B vision Editor sometimes claims problems that aren't there (e.g. "short hair" on a long-haired figure) and
-  writes sentences instead of tags in its fixes; its pass/fail still tracked visible problems well.
-- Ollama (5.6 GB) and SDXL (~6.6 GB peak) can't share 8 GB, so every Editor review swaps models (~10-20 s each).
-- Comedy panel 1.1 (2 references + regions + ControlNet) timed out twice while a game used the GPU.
-- Expression labels follow the sheet's reading order, which the model doesn't always respect; expression crops
-  are no longer used as references by default (DECISIONS #85).
+- Two-character panels and wide/establishing shots with characters are the weak spot (most "needs review" panels).
+- The 8B vision Editor is strict and sometimes wrong on likeness ("short hair" on long hair); with the min-criterion
+  rule this means few panels are "accepted" even when they look fine. The best attempt is always kept.
+- Ollama (5.6 GB) and SDXL (~6.6-7 GB) can't share 8 GB, so every Editor review swaps models (~10-20 s each).
+- The laptop is shared: on battery (~5× slower) or with a game on the GPU (~80× slower) real runs crawl; use
+  `scripts/wait_gpu_idle.py` before long runs.
+- The comedy sample was drawn before the species / bracket fixes (its cat is not a cat); re-run it to see the fix.
+- Docker is untested (not installed). `uvicorn --reload` still hangs on this machine: restart the backend instead.
 
 ---
 
@@ -245,7 +292,7 @@ Cost per page (budget counters): mock LLM → $0. With a real vision Editor, est
 `python scripts/tasks.py test` → all passed, 9 skipped (opt-in / integration). tsc + eslint clean.
 
 ### Next
-- **Blocked**: the real final run (ComfyUI + kohya LoRA). Since 2026-10-07 Windows Application Control
+- *(Resolved in Phase 6: the scipy block was gone and the real final run was made, see above.)* Was blocked: the real final run (ComfyUI + kohya LoRA). Since 2026-10-07 Windows Application Control
   blocks `scipy\signal\_peak_finding_utils.pyd` in `comfyui/.venv` on every load (it loaded fine on
   2026-10-06), so ComfyUI won't start. Not worked around (it's a system security policy). After allowing
   it (or reinstalling scipy in that venv): `python scripts/tasks.py comfyui`, then

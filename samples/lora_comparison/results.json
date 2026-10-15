@@ -1,0 +1,75 @@
+{
+  "character": "Kenji",
+  "trigger": "kenji_chr",
+  "lora_file": "kenji_lora_v20261015000123.safetensors",
+  "lora_path": "E:/AI Manga Maker/backend/output/lora_m3c/projects/212c251d5341/loras/kenji/kenji_lora_v20261015000123.safetensors",
+  "dataset_size": 8,
+  "train_seconds": 1717.5,
+  "settings": {
+    "lora_resolution": 768,
+    "lora_rank": 16,
+    "lora_alpha": 8,
+    "lora_steps": 600,
+    "lora_learning_rate": 0.0001,
+    "lora_repeats": 10,
+    "lora_strength": 0.8,
+    "ipadapter_weight_with_lora": 0.45
+  },
+  "panels": [
+    {
+      "panel": "p1.1",
+      "characters": [
+        "Kenji"
+      ],
+      "before": 0.897,
+      "after": 0.879,
+      "seconds": 65.4
+    },
+    {
+      "panel": "p1.2",
+      "characters": [
+        "Aya",
+        "Kenji"
+      ],
+      "before": 0.821,
+      "after": 0.807,
+      "seconds": 83.8
+    },
+    {
+      "panel": "p1.3",
+      "characters": [
+        "Kenji",
+        "Aya"
+      ],
+      "before": 0.827,
+      "after": 0.814,
+      "seconds": 66.7
+    },
+    {
+      "panel": "p1.4",
+      "characters": [
+        "Kenji",
+        "Aya"
+      ],
+      "before": 0.81,
+      "after": 0.822,
+      "seconds": 63.0
+    },
+    {
+      "panel": "p2.3",
+      "characters": [
+        "Kenji"
+      ],
+      "before": 0.84,
+      "after": 0.827,
+      "seconds": 55.7
+    }
+  ],
+  "mean_before": 0.839,
+  "mean_after": 0.83,
+  "test_drawings": {
+    "before": 0.795,
+    "after": 0.878
+  },
+  "source_job": "samples\\integration_output\\p6\\real_action"
+}

@@ -40,6 +40,10 @@ criteria, lists concrete problems and a machine-applicable fix; code decides pas
 | ![Agent timeline](samples/screenshots/ui_timeline.jpg) | ![Cast with LoRA](samples/screenshots/ui_cast.jpg) |
 | Agent timeline (the System check bar shows what this machine runs) | Cast: reference sheets, approval, character LoRA before/after |
 
+**Character LoRA, measured honestly** (`scripts/lora_compare.py`): on fixed-seed solo drawings CLIP consistency
+rose 0.795 → 0.878; on the same ControlNet-guided panels it stayed flat (0.839 → 0.830), and in a two-character
+panel the LoRA bled onto the other figure. [Comparison grid](samples/lora_comparison/kenji_before_after.png).
+
 ### Measured performance
 
 | What | Time | Peak VRAM |
