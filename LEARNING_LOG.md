@@ -162,3 +162,39 @@ black hair. The average brightness of the hair, one line of arithmetic, settled 
 3. Why does the reference start only after the first 20-30% of the steps?
 4. Kenji's panel scores 0.87 as Kenji and 0.82 as Aya. What do you conclude from each number, and from both together?
 5. Why do we draw a panel with two people first without any references?
+
+## Stage 4: from pictures to pages
+
+**Not everything should be AI.** This whole stage contains one small neural network, the face detector. Panels, bubbles, text
+and files are ordinary code. Code is exact, repeats itself perfectly, costs nothing to run and can be tested. AI is for
+the parts where nobody can write down the rules.
+
+**Finding faces.** *YOLO* ("you only look once") looks at the picture once and proposes thousands of boxes, each with a
+confidence. We keep the confident ones, and when two overlap a lot, only the better one (*non-maximum suppression*).
+This model was trained on anime faces; one trained on photos misses most drawn faces.
+
+**Placing bubbles as a search.** "Where should this bubble go?" sounds like taste, but it can be written as a *cost
+function*: a number that is high for bad places. Covering an eye costs 200, small text up to 3, a busy background up to 2.5. Then
+the computer tries hundreds of places and keeps the cheapest. Many problems get easier once "good" is a number.
+
+**Greedy choices and their limits.** The first version placed bubbles one after the other, each in its own best place. The
+caption took the only free spot, and the shout landed on Aya's eye. Now three different orders are tried and the best *total*
+wins. A choice that is best for one step can be bad for the whole.
+
+**A state machine as orchestrator.** The pipeline is a fixed list of stages. After each one the whole state is saved, and a list
+says which stages are done. After a crash the program reads the list and goes on. Agent frameworks offer the same with
+more machinery; for a fixed order, 150 lines of plain code are easier to understand and to debug.
+
+**Human in the loop.** The reference sheets decide what every later panel looks like, so a mistake there is the most
+expensive one. That is why the approval gate is exactly there: one look at two sheets can save the drawing of all panels.
+
+**Look at the output.** All tests passed while a bubble covered an eye. Nobody had thought of testing that, until we looked at a
+real page. Now it is a test. For AI systems, looking at real results is part of testing, not something extra.
+
+### Quiz
+
+1. Name two parts of this stage that use no AI. Why is that better here?
+2. What is a cost function? Give a new rule you would add for bubbles, and say how expensive it should be.
+3. Why did placing the bubbles one by one lead to a covered eye?
+4. The computer crashes while drawing panel 6 of 8. What happens when you run the same command again?
+5. Why does the pipeline ask for approval after the reference sheets and not after the panels?

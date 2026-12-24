@@ -43,7 +43,7 @@ def paper_white(art: Image.Image, faces: list[Box]) -> float:
         # The middle of the box: cheeks and nose, not hair.
         skin = grey[int((f.y + f.h * 0.45) * h):int((f.y + f.h * 0.9) * h),
                     int((f.x + f.w * 0.25) * w):int((f.x + f.w * 0.75) * w)]
-        if skin.size and f.w * f.h > 0.02:
+        if skin.size > 200:                 # in a tiny face there is no skin to measure
             tone = float(np.percentile(skin, 60))
             if tone >= DARKEST_SKIN:
                 level = min(level, tone - 0.02)

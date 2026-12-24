@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.domain import Panel, ShotType
-from core.domain.enums import FAR_SHOTS
+from core.domain.enums import CLOSE_SHOTS, FAR_SHOTS
 
 Corner = tuple[float, float]
 
@@ -72,6 +72,8 @@ LAYOUTS = {layout.name: layout for layout in (
            (Row(0.42, (Cut(0.52, 0.05),), tilt=0.02), Row(0.58))),
     Layout("classic", "wide opening, two in the middle, wide ending",
            (Row(0.28), Row(0.41, (Cut(0.45, 0.04),)), Row(0.31))),
+    Layout("strike", "opens with one big, strong moment, then two quick pictures and a wide ending",
+           (Row(0.40, tilt=-0.02), Row(0.32, (Cut(0.46, 0.05),), tilt=0.015), Row(0.28))),
     Layout("impact", "two quick pictures, one huge one, one wide ending",
            (Row(0.29, (Cut(0.55, 0.05),), tilt=0.02), Row(0.43, tilt=-0.02), Row(0.28))),
     Layout("zigzag", "two rows of two, fast action",
@@ -109,6 +111,9 @@ def fit(layout: Layout, panels: list[Panel]) -> float:
         if panel.shot == ShotType.close_up and aspect > 2.2:
             score -= 0.3                              # a face in a very wide strip loses its hair and chin
         score += area * (panel.intensity - 3)
+        words = sum(len(b.text.split()) for b in panel.bubbles)
+        if panel.shot in CLOSE_SHOTS:
+            score += area * min(words, 24) / 8        # a big face leaves little room for its text
     return score
 
 

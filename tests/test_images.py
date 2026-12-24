@@ -74,6 +74,11 @@ def test_two_people_are_drafted_without_references():
     assert prompt.index("chain necklace") < prompt.index("white hair")       # looks in the order of the count tags
 
 
+def test_characters_are_never_drawn_as_silhouettes():
+    prompt = plan(ShotType.wide, AYA, action_tags=["standing", "silhouette"])[1]
+    assert "standing" in prompt and "silhouette" not in prompt
+
+
 def test_references_start_after_the_composition_is_set():
     for shot in (ShotType.wide, ShotType.medium, ShotType.close_up):
         assert plan(shot, KENJI)[3][0].begin > 0

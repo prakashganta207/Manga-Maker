@@ -17,6 +17,7 @@ from core.ports import FaceDetector, PortError
 
 SIZE = 640               # the picture size the network was trained on
 CONFIDENCE = 0.307       # best balance between missed and false faces, from the model card
+UNSURE = 0.12            # second look when nothing was found: very close faces score low
 
 
 class YoloFaces(FaceDetector):
@@ -41,9 +42,12 @@ class YoloFaces(FaceDetector):
         pixels = np.asarray(canvas, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
         network = self._network()
         rows = network.run(None, {network.get_inputs()[0].name: pixels})[0][0].T   # centre x, y, w, h, confidence
+        scores = rows[:, 4:].max(axis=1)
+        sure = rows[scores >= CONFIDENCE]
+        if not len(sure) and scores.max() >= UNSURE:
+            sure = rows[[scores.argmax()]]           # only the single best guess
         found: list[Box] = []
-        for x, y, w, h, *_scores in sorted(rows[rows[:, 4:].max(axis=1) >= CONFIDENCE].tolist(),
-                                          key=lambda row: -max(row[4:])):
+        for x, y, w, h, *_scores in sorted(sure.tolist(), key=lambda row: -max(row[4:])):
             left, top = max(0.0, (x - w / 2) / small.width), max(0.0, (y - h / 2) / small.height)
             right, bottom = min(1.0, (x + w / 2) / small.width), min(1.0, (y + h / 2) / small.height)
             box = Box(x=left, y=top, w=max(0.0, right - left), h=max(0.0, bottom - top))

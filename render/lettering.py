@@ -23,7 +23,7 @@ from render.geometry import Corner, Rect
 
 FONTS = Path(__file__).parent / "fonts"
 SPEECH_FONT, SFX_FONT = "ComicNeue-Bold.ttf", "Bangers-Regular.ttf"
-SIZES = {BubbleKind.speech: (36, 24), BubbleKind.shout: (54, 32), BubbleKind.caption: (32, 23),
+SIZES = {BubbleKind.speech: (36, 24), BubbleKind.shout: (54, 30), BubbleKind.caption: (32, 24),
          BubbleKind.sfx: (150, 54)}                     # (preferred, smallest) font size in page pixels
 LINE = 1.12                                            # line height / font size
 OUTLINE = 4
@@ -144,89 +144,138 @@ def busyness(table: np.ndarray, rect: Rect, frame: Rect) -> float:
     return float(table[y2, x2] - table[y1, x2] - table[y2, x1] + table[y1, x1]) / ((x2 - x1) * (y2 - y1))
 
 
-def order(bubbles: list[Bubble]) -> list[Bubble]:
-    """Captions first, then speech in story order, sound effects last (they take what is left)."""
-    rank = {BubbleKind.caption: 0, BubbleKind.speech: 1, BubbleKind.shout: 1, BubbleKind.sfx: 2}
-    return sorted(bubbles, key=lambda b: rank[b.kind])
+@dataclass(frozen=True)
+class Spot:
+    """One bubble with a place."""
+
+    price: float
+    shape: Shape
+    rect: Rect
+
+
+class PanelSpace:
+    """What a bubble has to avoid in one panel, and what every position costs."""
+
+    def __init__(self, polygon: list[Corner], frame: Rect, art: Image.Image, faces: list[Rect]):
+        self.polygon, self.frame, self.table = polygon, frame, busy_map(art)
+        # Eyes and mouth carry the feeling, so they come first, then the rest of the face. The rim (hair,
+        # cheek, chin) may be touched when space is short.
+        self.features = [Rect(f.x + f.w * a, f.y + f.h * b, f.w * w, f.h * h) for f in faces
+                         for a, b, w, h in ((0.0, 0.22, 1.0, 0.42), (0.2, 0.66, 0.6, 0.28))]
+        self.cores = [Rect(f.x + f.w * 0.08, f.y + f.h * 0.18, f.w * 0.84, f.h * 0.82) for f in faces]
+        self.rims = [Rect(f.x - f.w * 0.05, f.y - f.h * 0.15, f.w * 1.1, f.h * 1.25) for f in faces]
+
+    @staticmethod
+    def share(rect: Rect, boxes: list[Rect]) -> float:
+        return sum(rect.shared(b) / max(1.0, min(b.w * b.h, rect.w * rect.h)) for b in boxes)
+
+    def price(self, rect: Rect, bubble: Bubble, face: Rect | None, placed: list[tuple[Bubble, Rect]]) -> float | None:
+        if not inside(self.polygon, rect) or any(rect.grow(6).shared(other) for _, other in placed):
+            return None
+        frame = self.frame
+        x, y = (rect.center[0] - frame.x) / frame.w, (rect.center[1] - frame.y) / frame.h
+        total = 200 * self.share(rect, self.features) + 25 * self.share(rect, self.cores) + 4 * self.share(rect, self.rims)
+        total += 2.5 * busyness(self.table, rect, frame) + 1.2 * rect.w * rect.h / (frame.w * frame.h)
+        if bubble.kind == BubbleKind.sfx:
+            return total + 0.4 * abs(y - 0.6)
+        # Reading order: whatever comes earlier in the script must be higher or further right.
+        for other, spot in placed:
+            if other.kind == BubbleKind.sfx:
+                continue
+            first, second = (spot, rect) if reading_rank(other) < reading_rank(bubble) else (rect, spot)
+            lower, left = second.center[1] - first.center[1], first.center[0] - second.center[0]
+            if other.kind != bubble.kind and BubbleKind.caption in (other.kind, bubble.kind):
+                total += 2 if lower < 0 and left < 0 else 0
+            elif lower < second.h * 0.25 and left < second.w * 0.5:
+                total += 6
+        if bubble.kind == BubbleKind.caption:
+            return total + 2.5 * y + 1.0 * (1 - x)                       # top right: read first
+        total += 0.9 * y + 1.2 * max(0, 1.2 - rect.w / rect.h) + 0.8 * max(0, rect.w / rect.h - 2.6)
+        if face is not None:
+            total += 1.3 * math.dist(rect.center, face.center) / math.hypot(frame.w, frame.h)
+        else:
+            total += 0.4 * (1 - x)
+        return total
+
+    def best_spot(self, bubble: Bubble, face: Rect | None, placed: list[tuple[Bubble, Rect]],
+                  limit: int = 999) -> Spot | None:
+        frame, best = self.frame, None
+        largest, smallest = SIZES[bubble.kind]
+        if bubble.kind == BubbleKind.sfx:
+            largest = max(smallest, min(largest, int(frame.h * 0.34)))
+        for size in range(max(smallest, min(largest, limit)), smallest - 1, -4 if largest < 60 else -12):
+            small = 3 * (largest - size) / largest                       # small text is a cost too
+            for shape in shapes(bubble, size):
+                room_x, room_y = frame.w - shape.width, frame.h - shape.height
+                if room_x < 0 or room_y < 0:
+                    continue
+                found: Spot | None = None
+                for step in range(15 * 15):
+                    rect = Rect(frame.x + room_x * (step % 15) / 14, frame.y + room_y * (step // 15) / 14,
+                                shape.width, shape.height)
+                    price = self.price(rect, bubble, face, placed)
+                    if price is not None and (found is None or price + small < found.price):
+                        found = Spot(price + small, shape, rect)
+                # The grid is coarse. Nudge the winner in smaller and smaller steps.
+                for part in (2, 4, 8) if found else ():
+                    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)):
+                        rect = Rect(found.rect.x + dx * room_x / 14 / part, found.rect.y + dy * room_y / 14 / part,
+                                    shape.width, shape.height)
+                        price = self.price(rect, bubble, face, placed)
+                        if price is not None and price + small < found.price:
+                            found = Spot(price + small, shape, rect)
+                if found and (best is None or found.price < best.price):
+                    best = found
+        return best
+
+
+def reading_rank(bubble: Bubble) -> int:
+    return 0 if bubble.kind == BubbleKind.caption else 1
 
 
 def place_bubbles(panel: Panel, polygon: list[Corner], frame: Rect, art: Image.Image, faces: list[Rect],
                   speakers: dict[str, Rect]) -> list[str]:
     """Fill in box, tail, font size and angle of every bubble. Returns notes about compromises."""
-    notes, placed, table = [], [], busy_map(art)
-    previous: Rect | None = None
-    # Eyes, nose and mouth must stay free. The rim (hair, cheek, chin) may be touched when space is short.
-    guarded = [Rect(f.x + f.w * 0.08, f.y + f.h * 0.18, f.w * 0.84, f.h * 0.82) for f in faces]
-    rims = [Rect(f.x - f.w * 0.05, f.y - f.h * 0.15, f.w * 1.1, f.h * 1.25) for f in faces]
+    for index, bubble in enumerate(b for b in panel.bubbles if b.kind == BubbleKind.sfx):
+        tilt = random.Random(zlib.crc32(bubble.text.encode()) + panel.number).uniform(7, 14)
+        bubble.angle = round(tilt if index % 2 else -tilt, 1)
+    space, impossible = PanelSpace(polygon, frame, art, faces), 1000.0
+    captions = [b for b in panel.bubbles if b.kind == BubbleKind.caption]
+    speech = [b for b in panel.bubbles if b.kind in (BubbleKind.speech, BubbleKind.shout)]
+    effects = [b for b in panel.bubbles if b.kind == BubbleKind.sfx]
+    # The first bubble gets the best place, so the order of placing matters. When captions and speech
+    # share a small panel, try both orders and a small caption, and keep the cheapest result. Sound
+    # effects take what is left.
+    plans, smallest = [], SIZES[BubbleKind.caption][1]
+    tries = [(captions + speech, 999)]
+    if captions and speech:
+        tries += [(speech + captions, 999), (captions + speech, smallest)]
+    for sequence, caption_limit in tries:
+        placed, spots, total = [], [], 0.0
+        for bubble in sequence + effects:
+            limit = caption_limit if bubble.kind == BubbleKind.caption else 999
+            spot = space.best_spot(bubble, speakers.get(bubble.speaker), placed, limit)
+            spots.append((bubble, spot))
+            total += spot.price if spot else impossible
+            if spot:
+                placed.append((bubble, spot.rect))
+        plans.append((total, spots))
 
-    def share(rect: Rect, boxes: list[Rect]) -> float:
-        return sum(rect.shared(b) / max(1.0, min(b.w * b.h, rect.w * rect.h)) for b in boxes)
-
-    for index, bubble in enumerate(order(panel.bubbles)):
-        if bubble.kind == BubbleKind.sfx:
-            tilt = random.Random(zlib.crc32(bubble.text.encode()) + panel.number).uniform(7, 14)
-            bubble.angle = round(tilt if index % 2 else -tilt, 1)
-        face = speakers.get(bubble.speaker)
-
-        def cost(shape: Shape, rect: Rect, bubble=bubble, face=face, previous=previous) -> float | None:
-            if not inside(polygon, rect) or any(rect.grow(6).shared(p) for p in placed):
-                return None
-            x, y = (rect.center[0] - frame.x) / frame.w, (rect.center[1] - frame.y) / frame.h
-            total = 40 * share(rect, guarded) + 4 * share(rect, rims) + 2.5 * busyness(table, rect, frame)
-            total += 1.2 * rect.w * rect.h / (frame.w * frame.h)
-            if bubble.kind == BubbleKind.sfx:
-                return total + 0.4 * abs(y - 0.6)
-            if bubble.kind == BubbleKind.caption:
-                return total + 2.5 * y + 1.0 * (1 - x)                   # top right: read first
-            if previous is not None:
-                # The next bubble must be lower or further left, or the reader takes them in the wrong order.
-                lower, left = rect.center[1] - previous.center[1], previous.center[0] - rect.center[0]
-                if lower < rect.h * 0.25 and left < rect.w * 0.5:
-                    total += 6
-            total += 0.9 * y + (0.4 * (1 - x) if previous is None else 0)
-            if face is not None:
-                total += 1.3 * math.dist(rect.center, face.center) / math.hypot(frame.w, frame.h)
-            return total
-
-        largest, smallest = SIZES[bubble.kind]
-        if bubble.kind == BubbleKind.sfx:
-            largest = min(largest, int(frame.h * 0.34))
-        best: tuple[float, Shape, Rect] | None = None
-        for size in range(max(largest, smallest), smallest - 1, -2 if largest < 60 else -8):
-            for shape in shapes(bubble, size):
-                room_x, room_y = frame.w - shape.width, frame.h - shape.height
-                if room_x < 0 or room_y < 0:
-                    continue
-                for step_x in range(15):
-                    for step_y in range(15):
-                        rect = Rect(frame.x + room_x * step_x / 14, frame.y + room_y * step_y / 14,
-                                    shape.width, shape.height)
-                        price = cost(shape, rect)
-                        if price is not None:
-                            price += 3 * (largest - size) / largest       # small text is a cost too
-                            if bubble.kind in (BubbleKind.speech, BubbleKind.shout):
-                                price += 1.2 * max(0, 1.2 - rect.w / rect.h)     # wide ovals read better
-                            if best is None or price < best[0]:
-                                best = price, shape, rect
-        if best is None:
+    notes = []
+    for bubble, spot in min(plans, key=lambda plan: plan[0])[1]:
+        bubble.tail, bubble.box = None, None
+        if spot is None:
             notes.append(f"panel {panel.number}: no room for '{bubble.text}'")
-            bubble.box = None
             continue
-        _, shape, rect = best
-        if any(rect.shared(f) > 0.05 * f.w * f.h for f in guarded):
+        rect, face = spot.rect, speakers.get(bubble.speaker)
+        if space.share(rect, space.features) > 0.03 or space.share(rect, space.cores) > 0.15:
             notes.append(f"panel {panel.number}: '{bubble.text}' covers part of a face")
-        placed.append(rect)
-        bubble.font_size = shape.size
+        bubble.font_size = spot.shape.size
         bubble.box = Box(x=max(0, (rect.x - frame.x) / frame.w), y=max(0, (rect.y - frame.y) / frame.h),
                          w=min(1, rect.w / frame.w), h=min(1, rect.h / frame.h))
-        bubble.tail = None
-        if bubble.kind in (BubbleKind.speech, BubbleKind.shout):
-            previous = rect
-            if face is not None:
-                tip = tail_tip(rect, face)
-                if tip:
-                    bubble.tail = Point(x=min(1, max(0, (tip[0] - frame.x) / frame.w)),
-                                        y=min(1, max(0, (tip[1] - frame.y) / frame.h)))
+        if bubble.kind in (BubbleKind.speech, BubbleKind.shout) and face is not None and (tip := tail_tip(rect, face)):
+            bubble.tail = Point(x=min(1, max(0, (tip[0] - frame.x) / frame.w)),
+                                y=min(1, max(0, (tip[1] - frame.y) / frame.h)))
     return notes
 
 

@@ -58,6 +58,10 @@ SMALL_FIGURE_NEGATIVE = ("close-up, portrait, upper body, cowboy shot, cropped, 
                          "feet out of frame, headless, giant, multiple boys, multiple girls")
 
 
+# Tags that would make a character unrecognisable (or draw a second, ghostly one).
+HIDES_PEOPLE = {"silhouette", "backlighting", "shadow", "faceless", "reflection"}
+
+
 def figure_tag(character: Character) -> str:
     """"1boy" / "1girl", or the species for an animal. Without it anime models draw a girl every time."""
     if not character.is_human:
@@ -114,10 +118,11 @@ def people_prompt(panel: Panel, characters: list[Character]) -> str:
     looks = [look_tags(c, body=not close and not pair) for c in drawn]
     animals = [figure_tag(c) for c in characters if not c.is_human]
     place = FACE_BACKDROP[panel.emotion] if close else ", ".join(panel.background_tags)
+    action = [t for t in panel.action_tags if t not in HIDES_PEOPLE]
     # In a far shot the face is a few pixels wide; expression tags there only pull the camera closer.
     face = "" if panel.shot in FAR_SHOTS else EMOTION_TAGS[panel.emotion]
     return join(count_tags(characters), "side by side" if pair else "", *animals, *looks, SHOT_TAGS[panel.shot],
-                ANGLE_TAGS[panel.angle], face, *panel.action_tags, place, STYLE, QUALITY)
+                ANGLE_TAGS[panel.angle], face, *action, place, STYLE, QUALITY)
 
 
 def region_prompt(character: Character, panel: Panel) -> str:

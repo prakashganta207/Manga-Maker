@@ -48,7 +48,7 @@ class PageRenderer(Renderer):
         """The drawing, resized and cropped to the panel's bounding box."""
         art, frame = Image.open(io.BytesIO(png)).convert("L"), bounds(corners)
         frame = Rect(int(frame.x), int(frame.y), int(frame.w) + 2, int(frame.h) + 2)
-        placement = place(art.size, frame, faces)
+        placement = place(art.size, frame, faces, cropping.without_strips(art))
         size = round(art.width * placement.scale), round(art.height * placement.scale)
         left, top = round(frame.x - placement.left), round(frame.y - placement.top)
         fitted = art.resize(size, Image.Resampling.LANCZOS).crop((left, top, left + int(frame.w), top + int(frame.h)))

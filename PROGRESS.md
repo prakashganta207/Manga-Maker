@@ -1,5 +1,51 @@
 # Progress
 
+## Summary: stages 0-4 are done, waiting for you
+
+**Open this first:** `E:\AI Manga Maker\output\courier\chapter_1.pdf` (a copy is in
+[samples/courier/courier.pdf](samples/courier/courier.pdf)). It is the courier story as two lettered manga pages, made on
+this laptop in about 15 minutes with:
+
+    .venv\Scripts\manga run stories\courier.txt
+
+Read each page from right to left. **What to look at:**
+
+1. **Page 2, top right:** Aya's angry extreme close-up with caption and shout. Is this the look you want?
+2. **Aya and Kenji in every panel:** can you always tell who is who?
+3. **Page 1, bottom, and page 2, middle:** the fish-eye night views with sound effects.
+4. **Compare with v1:** [reference/v1/pages](reference/v1/pages). Headless wide shots, grey faces and swapped people are gone.
+
+**Your four target panels:**
+
+| Target | Status |
+|---|---|
+| Angry extreme close-up, caption, shout | there |
+| Close-up of a shocked Kenji | there, but his chain is outside the frame and he looks more grim than shocked |
+| Fish-eye night view, no people, sound effects | there, but the river is hard to recognise, and the model wrote WHOOSH, SIREN and CLANK, not BLINK |
+| Process strip | not yet: planned for stage 9. Line art, draft and final of every panel are already saved |
+
+**What is still weak:** actions and objects are often left out. The black trucks, the grabbed collar and the goggles being
+pulled down are in the script but not in the drawings. The Editor in stage 6 (look at each panel, redraw if it does not
+show the script) is meant for this. Every run also writes a slightly different script.
+
+**When you are ready,** say so and stage 5 starts. Good to decide by then: keep this look, or change something first?
+
+## Stage 4: pages (done)
+
+- **Done:** slanted page templates, Letterer (captions, oval bubbles with tails, shout bubbles, outlined sound effects, faces
+  kept free), PNG, PDF and CBZ export, state machine with resume, approval gate, the `manga` command.
+- **Result:** two complete runs from one command, both without errors. After the second run three rendering defects were
+  fixed (a missed face, a white strip, dots on a small face) and only the lettering stage was run again
+  (`manga redo courier letter`, 9 s). The drawings are from the one-command run.
+- **Time (second run, 15:20 min):** script and character design 1:36, ComfyUI start and 20 reference pictures 7:39, eight panels
+  5:51, lettering and export 0:10.
+- **VRAM:** peaks at 7.6 of 8.2 GB, desktop included, both while writing and while drawing. The two models never run together.
+- **Tests:** 150 pass in about one minute, without GPU, models or network.
+- **Known issues:**
+  - Feet can be cut off by a slanted panel edge (page 1, panel 1).
+  - Captions are still the weakest writing.
+  - The laptop's 16 GB of memory gets tight while ComfyUI runs. Close other big programs during a run.
+
 ## Stage 3: consistency (done)
 
 - **Done:** author's notes in the story file, Character designer with a contrast check, ten reference pictures per
@@ -56,4 +102,6 @@
 
 ## Needs me
 
-Nothing yet.
+Nothing is blocking. For your information: Windows Application Control blocks the newest PyTorch in this project's `.venv`
+(`torch\_C`: "An Application Control policy has blocked this file"). I did not touch the policy. The project no longer needs
+PyTorch, so you do not have to do anything. ComfyUI has its own PyTorch, which works.

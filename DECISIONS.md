@@ -81,3 +81,23 @@ Choices made without asking, each the simplest reasonable option. Change any of 
 34. **CLIP runs in ONNX Runtime instead of PyTorch.** Windows Application Control blocks a file of the newest PyTorch in this
     project's environment. The policy was left alone. The same model in ONNX format works, and saves two large packages. The
     file is in `models/` (git-ignored); its download address is in `adapters/vision/clip.py`.
+
+## Stage 4
+
+35. **Pages are 1400 x 1976 pixels** and the PDF uses 200 dots per inch (about 18 x 25 cm, a manga magazine page).
+36. **The gap between rows is wider than the gap inside a row**, as in printed manga: the eye crosses the small gap first
+    and so finishes a row before it moves down.
+37. **Bubbles are placed by a cost search.** Every position, size and line break gets a price: covering eyes or mouth is
+    very expensive, breaking the reading order expensive, small text or a busy background a little. The cheapest wins.
+    It needs no AI, is the same every time, and a new rule is one more line.
+38. **When it is unclear who is speaking, the bubble gets no tail.** No tail is better than a tail to the wrong person.
+39. **`manga run` approves the cast by itself**, because "one command" is the goal of this stage. `--review` stops at the
+    approval gate; `manga approve` and `manga redo-sheet` continue from there.
+40. **Running an unfinished story again continues it.** A finished or changed story gets a new project (`courier_2`), so no
+    result is ever overwritten.
+41. **The state machine saves after every drawing**, not only after every stage. A crash costs at most one panel.
+42. **Text-heavy close-ups get a larger panel**, and there is a template that opens with one big panel (`strike`). In the
+    first full run a shout covered Aya's eye, because her panel was too small for a face and two texts.
+43. **The process strip waits for stage 9**, as planned. All three pictures it needs are already stored for every panel.
+44. **An unsure face is better than none.** When the detector finds nothing, its best guess counts, and a close-up without any
+    guess protects the middle of the picture. Missing a face costs a covered eye; guessing wrong costs almost nothing.

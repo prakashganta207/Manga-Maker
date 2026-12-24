@@ -104,8 +104,9 @@ def apply_shot_rules(pages: list[Page]) -> list[str]:
         if not panel.characters:
             if panel.shot not in FAR_SHOTS:
                 change(panel, page, ShotType.establishing, "no characters")
-            # A flat, straight view of a city is dull; the bent fish-eye view is the look we want.
-            if panel.angle == Angle.eye_level and panel.intensity >= 3:
+            # A flat, straight view of a city is dull; the bent fish-eye view is the look we want. For an
+            # important moment it replaces any other angle.
+            if panel.intensity >= 4 or (panel.angle == Angle.eye_level and panel.intensity == 3):
                 panel.angle = Angle.fish_eye
             locked.add(id(panel))
         # 2. A new place is shown from afar once, so the reader knows where we are. A strong feeling

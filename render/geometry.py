@@ -84,6 +84,9 @@ def page_shapes(page: Page) -> dict[int, list[Corner]]:
     return {panel.number: panel_shape(slot) for panel, slot in zip(page.panels, slots, strict=True)}
 
 
+WHOLE = Box(x=0, y=0, w=1, h=1)
+
+
 @dataclass(frozen=True)
 class Placement:
     """How a drawing covers its panel: enlarged until it fills the box, then cropped."""
@@ -98,9 +101,10 @@ class Placement:
         return Rect(self.left + box.x * width, self.top + box.y * height, box.w * width, box.h * height)
 
 
-def place(size: tuple[int, int], frame: Rect, faces: list[Box]) -> Placement:
-    """Fill the frame. What is cropped is chosen so that the faces stay in the picture."""
-    scale = max(frame.w / size[0], frame.h / size[1])
+def place(size: tuple[int, int], frame: Rect, faces: list[Box], usable: Box = WHOLE) -> Placement:
+    """Fill the frame with the usable part of the drawing. What is cropped is chosen so that the faces stay
+    in the picture."""
+    scale = max(frame.w / (size[0] * usable.w), frame.h / (size[1] * usable.h))
     width, height = size[0] * scale, size[1] * scale
     if faces:
         x1, y1 = min(f.x for f in faces[:2]), min(f.y - f.h * 0.4 for f in faces[:2])     # with the hair
@@ -109,6 +113,6 @@ def place(size: tuple[int, int], frame: Rect, faces: list[Box]) -> Placement:
     else:
         focus = (width / 2, height / 2)
     # Move as little as needed: only when the faces' centre would be far from the middle.
-    left = min(max(focus[0] - frame.w / 2, 0), width - frame.w)
-    top = min(max(focus[1] - frame.h / 2, 0), height - frame.h)
+    left = max(usable.x * width, min(focus[0] - frame.w / 2, usable.x2 * width - frame.w))
+    top = max(usable.y * height, min(focus[1] - frame.h / 2, usable.y2 * height - frame.h))
     return Placement(scale, frame.x - left, frame.y - top)
