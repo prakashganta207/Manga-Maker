@@ -33,7 +33,9 @@ SMOOTH = 2                                             # shapes are drawn at dou
 
 @lru_cache(maxsize=256)
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(FONTS / name), size)
+    # The basic engine is the same on every system. The default differs: Linux builds of Pillow use another
+    # one, with other text widths.
+    return ImageFont.truetype(str(FONTS / name), size, layout_engine=ImageFont.Layout.BASIC)
 
 
 @lru_cache(maxsize=8)
