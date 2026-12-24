@@ -1,5 +1,15 @@
 # Progress
 
+## Stage 2: images (done)
+
+- **Done:** ComfyUI adapter (JSON templates + grafted parts), tag-based prompts, generation paths per shot type, the
+  panel artist (draft -> final -> line art, all kept), ink and dot screentone, face detector and CLIP adapters.
+- **Result:** all six shot types gave one clean black-and-white panel with no drawn text and no cropped heads, first
+  try: [samples/stage2_shot_types.png](samples/stage2_shot_types.png). Repeat with `python -m evals.shot_types`.
+- **Time:** 29-38 s per panel (draft about 9 s, final about 23 s, line art about 3 s). Inking takes 3-5 s on the CPU.
+- **Next:** stage 3. In the two-person test panel Aya and Kenji swapped hair, because nothing tells them apart yet.
+- **Known issues:** ComfyUI's first start took 3.5 minutes; the app waits up to 10.
+
 ## Stage 1: script (done)
 
 - **Done:** Ollama adapter (JSON schema as grammar), ask-check-retry loop, Writer in two passes, Director with camera

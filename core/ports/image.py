@@ -1,6 +1,6 @@
 """ImagePort: a generation request in, one image out.
 
-The request says *what* is needed (prompt, references, layout hint), never *how* a tool does it.
+The request says *what* is needed (prompt, references, a picture to start from), never *how* a tool does it.
 Images cross this border as PNG bytes, so core/ needs no imaging library.
 """
 
@@ -29,12 +29,11 @@ class Reference:
 
 
 @dataclass(frozen=True)
-class ControlHint:
-    """Line art whose layout the drawing should follow."""
+class Start:
+    """Begin from this picture instead of from pure noise ("image to image")."""
 
-    lineart: bytes
-    strength: float = 0.5
-    end: float = 0.6                 # stop following it after this share of the steps
+    image: bytes
+    change: float = 0.5              # 0 = keep it exactly, 1 = ignore it
 
 
 @dataclass(frozen=True)
@@ -46,7 +45,7 @@ class ImageRequest:
     seed: int
     steps: int = 28
     references: list[Reference] = field(default_factory=list)
-    control: ControlHint | None = None
+    start: Start | None = None
 
 
 @dataclass(frozen=True)

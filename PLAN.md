@@ -34,7 +34,7 @@ Panel artist → Editor → Letterer → export. The tree is saved as `project.j
 |---|---|---|---|
 | 0 | Skeleton: folders, models, ports, mocks, import rule, pytest, CI | tests pass, CI runs | done |
 | 1 | LLM: Ollama, retry with feedback, Writer × 2, Director + rule repair | valid script 5 runs out of 5 | done (5/5) |
-| 2 | Images: ComfyUI, workflow templates, panel artist, ink + screentone | each shot type gives one clean panel, no drawn text | |
+| 2 | Images: ComfyUI, workflow templates, panel artist, ink + screentone | each shot type gives one clean panel, no drawn text | done (6/6) |
 | 3 | Consistency: bible + contrast check, sheets, IP-Adapter, shot paths, CLIP score | same character > 0.80 across 4 panels; wide shots show full bodies | |
 | 4 | Rendering MVP: templates, Letterer, PNG/PDF/CBZ, `manga run story.txt` | courier story → lettered 2-page PDF from one command | |
 | — | **Stop and wait for the owner** | | |

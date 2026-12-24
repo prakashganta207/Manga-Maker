@@ -80,7 +80,7 @@ def comfyui_service(s: Settings) -> Service:
         "ComfyUI", f"{s.comfyui_url}/system_stats",
         [str(home / ".venv/Scripts/python.exe"), "main.py", "--port", s.comfyui_url.rsplit(":", 1)[-1],
          "--disable-auto-launch"],
-        home / "ComfyUI", {"PYTHONIOENCODING": "utf-8"}, s.output_path / "logs" / "comfyui.log", wait=300)
+        home / "ComfyUI", {"PYTHONIOENCODING": "utf-8"}, s.output_path / "logs" / "comfyui.log", wait=600)   # its first start loads for minutes
 
 
 def gpu_status() -> tuple[int, int] | None:

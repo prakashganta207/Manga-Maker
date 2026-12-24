@@ -24,7 +24,6 @@ class Settings:
     comfyui_url: str = "http://127.0.0.1:8188"
     comfyui_dir: str = r"E:\ComfyUI"
     checkpoint: str = "animagine-xl-3.1.safetensors"
-    controlnet: str = "controlnet-union-sdxl-1.0.safetensors"
 
     face_model: str = r"E:\manga-tools\models\anime_face_detection\face_detect_v1.4_s.onnx"
     hf_home: str = r"E:\manga-tools\huggingface"

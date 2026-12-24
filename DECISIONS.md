@@ -43,3 +43,19 @@ Choices made without asking, each the simplest reasonable option. Change any of 
     when the moment matters. This is the target look, so it is a rule and not left to the model.
 18. **Captions that repeat the action are dropped** (more than half of the words are the same).
 19. **Cloud adapters are plain HTTP calls**, without vendor SDKs. They are optional and rarely used.
+
+## Stage 2
+
+20. **The final is the draft redrawn at full size (image to image, 50% change), not a ControlNet drawing.** Compared on
+    three panels: ControlNet kept the lines but turned faces and paper grey, and took 32 s. Image to image kept the
+    bright paper and took 23 s. ControlNet and DWPose stay installed in `E:\ComfyUI` for stage 9.
+21. **Line art is extracted from the final**, so line art, draft and final line up exactly in a process strip.
+22. **Prompts are short tags only.** v1 pasted story sentences into the prompt. The story text (`action`, `composition`)
+    now stays in the script for people and for the Editor; the image model gets `action_tags` and `background_tags`.
+23. **Close-ups replace the place with a manga backdrop** (speed lines, emphasis lines, white). "Night sky" behind a face
+    made the face dark.
+24. **Skin is paper.** The model paints skin grey in monochrome pictures. The inking step measures the largest face and
+    makes that grey white. Skin darker than 50% grey keeps its tone.
+25. **Screentone is added at the final page size**, after all resizing, to avoid moiré patterns.
+26. **"kiss", "cleavage" and "midriff" are always in the negative prompt.** "Grabbing collar, face-to-face" drew an
+    almost-kiss, which does not fit an all-ages action manga.

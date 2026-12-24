@@ -78,3 +78,45 @@ described its own picture. No test had failed. Reading the output showed it, and
 3. Why does the Writer work in two passes?
 4. Give one rule that belongs in the prompt and one that belongs in code. Why?
 5. The script passed all checks but read badly. What does that say about tests for AI systems?
+
+## Stage 2: drawing panels
+
+**How a diffusion model draws.** It starts from random noise and removes a little of it about 28 times. At each step it
+asks: "if this were a noisy picture of *the prompt*, what would be under the noise?" The *seed* picks the starting noise,
+so the same seed and prompt give the same picture. *CFG* says how strictly to follow the prompt; at 6 it listens well
+without burning the contrast.
+
+**Prompts are tags, not sentences.** Animagine XL was trained on pictures labelled with tags like `1boy, looking back, night
+sky`. A sentence such as "Aya refuses the bun but takes one" contains nothing it can draw. So the Writer now writes two
+versions of every moment: story words for people, and drawing tags for the model. This was the biggest improvement over
+v1. Order counts too: earlier tags weigh more.
+
+**Negative prompts** list what to move away from. Image models cannot spell, so everything that looks like writing is pushed
+away in every single request, and all lettering is added later by code.
+
+**Different shots need different recipes.** A close-up needs expression tags; in a wide shot the same tags pull the camera to
+the face and cut off the legs. `paths.py` chooses the recipe from the shot type.
+
+**Image to image.** Instead of pure noise, start from an existing picture with *some* noise added. With 50% change the
+composition stays and the details are redrawn. We draw a small, quick draft first, then redraw it large. We compared
+this with ControlNet, a helper network that forces the model to follow given lines. ControlNet is stronger, but here it made
+the pictures darker. The lesson: test the simple option first, side by side, on your own pictures.
+
+**VRAM.** Graphics memory is the tightest limit: the image model needs about 7 of our 8 GB, the language model about 5.6 GB.
+They cannot be loaded together, so the whole script is written first and the drawing happens after.
+
+**Halftone.** A printer has black ink only. Grey is made of small black dots; bigger dots look darker. `ink.py` compares every
+pixel with a pattern of small hills: where the picture is darker than the hill, it prints ink. Two details made it look
+right. Thin lines are removed before the dots are computed, otherwise every line gets a dotted fringe. And the dots are
+made at the final size, because resizing dots creates wave patterns (*moiré*).
+
+**Fix it where it is easy.** No prompt could stop the model from painting skin grey. But a face detector can find the face, and
+"make this grey white" is one line of arithmetic. When the model resists, look for a step where ordinary code can do it.
+
+### Quiz
+
+1. What does the seed decide, and why do we store it with every attempt?
+2. Why does the Writer produce both an `action` and `action_tags`?
+3. What would happen if expression tags were used in a wide shot?
+4. What does "50% change" mean in image to image?
+5. Why are the screentone dots added last?

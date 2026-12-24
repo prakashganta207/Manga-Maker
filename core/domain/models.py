@@ -67,7 +67,7 @@ class Character(Model):
     sex: Sex                     # required: anime models draw a girl unless told otherwise
     species: str                 # required: "human", or the animal ("cat") that must be drawn
     importance: Importance = Importance.main
-    age: str = "teenager"
+    age: str = "young adult"
     hair_tone: HairTone = HairTone.black
     hair_shape: str = ""         # "short spiky hair"
     eyes: str = ""
