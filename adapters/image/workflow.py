@@ -45,7 +45,7 @@ def add_references(flow: Workflow, references: list[dict[str, Any]]) -> None:
         flow[image] = {"class_type": "LoadImage", "inputs": {"image": reference["image"]}}
         flow[apply] = {"class_type": "IPAdapterAdvanced", "inputs": {
             "model": model, "ipadapter": ["10", 1], "image": [image, 0], "weight": reference["weight"],
-            "weight_type": "linear", "combine_embeds": "concat", "start_at": 0.0,
+            "weight_type": "linear", "combine_embeds": "concat", "start_at": reference.get("begin", 0.0),
             "end_at": 0.8,                      # the prompt alone decides the last details
             "embeds_scaling": "V only"}}
         if reference.get("mask"):

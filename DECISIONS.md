@@ -28,7 +28,8 @@ Choices made without asking, each the simplest reasonable option. Change any of 
 
 ## Stage 1
 
-11. **The courier story is v1's chapter 2, word for word** (`stories/courier.txt`). It contains the key that switches off
+11. **The courier story is v1's chapter 2, word for word** (`stories/courier.txt`), with two lines of author's notes about
+    looks added on top in stage 3. It contains the key that switches off
     every drone, the glowing river, Aya's anger and Kenji's answer, so it can produce all four target panels.
 12. **The program starts Ollama and ComfyUI itself** when they are not running, and stops only what it started. That is
     what makes "one command" true.
@@ -59,3 +60,24 @@ Choices made without asking, each the simplest reasonable option. Change any of 
 25. **Screentone is added at the final page size**, after all resizing, to avoid moiré patterns.
 26. **"kiss", "cleavage" and "midriff" are always in the negative prompt.** "Grabbing collar, face-to-face" drew an
     almost-kiss, which does not fit an all-ages action manga.
+
+## Stage 3
+
+27. **A story file may start with author's notes**, such as `@Kenji: short messy black hair, chain necklace`. The
+    designer must use every word of them; code checks that and sends the design back if one is missing.
+28. **Main characters must differ in hair tone, hair length and style, main garment and accessory.** Code checks it. After
+    three failed tries code changes the later character itself.
+29. **Every reference view and expression is its own picture**, ten per character. v1 asked for five expressions in one
+    picture and got five different people. The front view is drawn first, and the others lean on it.
+30. **References start late, after 20-30% of the drawing.** From the first step on, they copied their own plain backdrop
+    and full-body pose into the panels. Now the prompt sets the scene first and the reference sets the person.
+31. **Two people: a shared draft without references, then a redraw with one reference per side.** Side-by-side regions from
+    the start merged both people into one. Two separately drawn halves kept a visible seam.
+32. **Who stands where is read from the draft.** Faces are found with YOLO and matched by CLIP score plus hair brightness. CLIP
+    alone swapped the two, because it notices "angry anime face" before hair colour. A draft of a pair must show two
+    faces, and is drawn again up to three times.
+33. **The likeness score compares heads, not whole panels** (whole figures in far shots). A background changes a whole-panel
+    score more than a wrong haircut does. The eval also prints the score against the *wrong* character.
+34. **CLIP runs in ONNX Runtime instead of PyTorch.** Windows Application Control blocks a file of the newest PyTorch in this
+    project's environment. The policy was left alone. The same model in ONNX format works, and saves two large packages. The
+    file is in `models/` (git-ignored); its download address is in `adapters/vision/clip.py`.

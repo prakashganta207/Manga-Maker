@@ -120,3 +120,45 @@ made at the final size, because resizing dots creates wave patterns (*moiré*).
 3. What would happen if expression tags were used in a wide shot?
 4. What does "50% change" mean in image to image?
 5. Why are the screentone dots added last?
+
+## Stage 3: the same person in every panel
+
+**The problem.** An image model has no memory. Ask twice for "a boy with short black hair" and you get two different boys. A
+manga needs the same boy forty times.
+
+**First layer: words.** The Character designer fixes one short description per character, and every prompt repeats it
+exactly. Code checks that the main characters differ in hair tone, hair shape, clothes and accessory. Black-and-white
+pictures have no colour to tell people apart, so silhouette and tone must do it.
+
+**Second layer: pictures.** *IP-Adapter* lets us show the model a picture next to the prompt. A vision model turns the
+reference into numbers, and those are fed into the same *attention* layers that read the prompt. Attention is the part
+where the model decides, for every spot of the drawing, which words matter there. So a reference works like a very long,
+very exact prompt.
+
+**Too much reference is also wrong.** Our first try scored 0.95 for likeness, and the panels were dull: the reference's empty
+background had been copied too. A drawing is made from coarse to fine. The first steps decide where things are, the later ones
+what they look like. So the prompt now decides the first 20-30% alone, and the reference joins after that.
+
+**Two people in one panel.** Words in a prompt act on the whole picture, so "white hair" and "black hair" fight, and details
+end up on the wrong person. A *mask* limits a prompt or a reference to a part of the picture. But masks alone merged our two
+people into one. What worked: let the model draw any two people first, look where they are, and then redraw each side
+with that person's own reference.
+
+**Embeddings and CLIP.** CLIP turns a picture into a list of 512 numbers, an *embedding*. Similar pictures get lists that point
+in a similar direction, and the *cosine similarity* measures that: 1.0 means the same direction. This gives us a number for
+"does this look like Kenji?".
+
+**A number needs a comparison.** Is 0.87 good? We also scored every panel against the *wrong* character and got up to 0.86. So
+CLIP mostly sees "a manga face". The score is useful for ranking attempts, but useless as proof on its own. Always ask
+what a bad result would score.
+
+**Use the simplest tool that can see the difference.** CLIP mixed up our two characters although one has white and the other
+black hair. The average brightness of the hair, one line of arithmetic, settled it.
+
+### Quiz
+
+1. Why is one fixed description per character not enough to keep them the same?
+2. What does IP-Adapter add to the drawing process, and where does it act?
+3. Why does the reference start only after the first 20-30% of the steps?
+4. Kenji's panel scores 0.87 as Kenji and 0.82 as Aya. What do you conclude from each number, and from both together?
+5. Why do we draw a panel with two people first without any references?

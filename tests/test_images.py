@@ -18,7 +18,7 @@ from core.pipeline.paths import choose_path, plan_request
 from core.ports import ImageRequest, PortError, Reference, Region, Start
 from render.ink import screentone
 
-SHEETS = ReferenceSheets(front="front.png", portrait="portrait.png")
+SHEETS = ReferenceSheets(front="front.png", portrait="portrait.png", expressions={"angry": "angry.png"})
 AYA = Character(name="Aya", sex="female", species="human", hair_tone="white", hair_shape="long hair",
                 outfit="cargo pants", accessory="goggles on head", sheets=SHEETS)
 KENJI = Character(name="Kenji", sex="male", species="human", hair_shape="short hair", accessory="chain necklace",
@@ -59,7 +59,8 @@ def test_far_shots_use_weak_references_and_full_body_tags():
     assert far.name == "figure" and "full body" in prompt and "headless" in negative
     assert "clenched teeth" not in prompt and "clenched teeth" in close_prompt
     assert reference.weight < 0.4 < portrait.weight
-    assert reference.image == b"front.png" and portrait.image == b"portrait.png"
+    assert reference.image == b"front.png" and portrait.image == b"angry.png"
+    assert plan(ShotType.close_up, KENJI, emotion="happy")[3][0].image == b"portrait.png"
 
 
 def test_close_ups_do_not_ask_for_clothes_below_the_frame():
@@ -67,12 +68,15 @@ def test_close_ups_do_not_ask_for_clothes_below_the_frame():
     assert "cargo pants" in plan(ShotType.wide, AYA)[1]
 
 
-def test_two_people_get_separate_regions():
-    path, shared, _, (left, right) = plan(ShotType.medium, AYA, KENJI)
-    assert path.name == "duo" and "1boy, 1girl" in shared
-    assert "white hair" not in shared and "chain necklace" not in shared
-    assert "white hair" in left.prompt and "chain necklace" in right.prompt
-    assert left.region.right <= right.region.left + 0.1
+def test_two_people_are_drafted_without_references():
+    path, prompt, _, references = plan(ShotType.medium, AYA, KENJI)
+    assert path.name == "duo" and prompt.startswith("1boy, 1girl") and references == []
+    assert prompt.index("chain necklace") < prompt.index("white hair")       # looks in the order of the count tags
+
+
+def test_references_start_after_the_composition_is_set():
+    for shot in (ShotType.wide, ShotType.medium, ShotType.close_up):
+        assert plan(shot, KENJI)[3][0].begin > 0
 
 
 # ------------------------------------------------------------------- workflows

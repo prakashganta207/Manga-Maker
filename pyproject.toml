@@ -11,7 +11,7 @@ dependencies = ["pydantic>=2.10", "httpx>=0.27", "pillow>=11", "numpy>=2"]
 
 [project.optional-dependencies]
 # Local AI helpers that run on the CPU: CLIP likeness score and the YOLO anime face detector.
-ai = ["torch", "transformers", "onnxruntime"]
+ai = ["onnxruntime"]
 dev = ["pytest>=8", "ruff>=0.8"]
 
 [project.scripts]

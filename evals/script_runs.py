@@ -13,8 +13,9 @@ from pathlib import Path
 from adapters.llm.ollama import Ollama
 from app.services import ollama_service
 from app.settings import load_settings
-from core.domain import Chapter, Series
+from core.domain import Series
 from core.pipeline.director import direct, rule_errors
+from core.pipeline.story import read_story
 from core.pipeline.text import covered, quotes
 from core.pipeline.writer import write_beats, write_pages
 
@@ -28,12 +29,12 @@ def main() -> None:
     service = ollama_service(settings)
     service.start()
     llm = Ollama(settings.ollama_url, settings.ollama_model, settings.ollama_num_ctx)
-    story, valid = args.story.read_text(encoding="utf-8"), 0
+    text, valid = args.story.read_text(encoding="utf-8"), 0
     folder = settings.output_path / "script_runs"
     folder.mkdir(parents=True, exist_ok=True)
     try:
         for run in range(1, args.runs + 1):
-            series, started = Series(id=f"run{run}", chapters=[Chapter(story=story)]), time.monotonic()
+            series, started = Series(id=f"run{run}", chapters=[read_story(text)]), time.monotonic()
             for stage in (write_beats, write_pages, direct):
                 stage(llm, series)
             pages = series.chapter.pages
@@ -41,7 +42,7 @@ def main() -> None:
             shown = {i for p in pages for q in p.panels for i in q.beat_ids}
             errors += [f"beat {b.id} has no panel" for b in series.chapter.beat_sheet.beats if b.id not in shown]
             spoken = " ".join(b.text for p in pages for q in p.panels for b in q.bubbles)
-            lines = quotes(story)
+            lines = quotes(series.chapter.story)
             kept = sum(covered(q, spoken) >= 0.6 for q in lines)
             valid += not errors
             (folder / f"run{run}.json").write_text(series.model_dump_json(indent=1), encoding="utf-8")

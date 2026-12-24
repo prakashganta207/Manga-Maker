@@ -53,9 +53,10 @@ class Box(Model):
 
 # ----------------------------------------------------------------- characters
 class ReferenceSheets(Model):
-    turnaround: str = ""                                          # the full front/side/back sheet
-    front: str = ""                                               # its front view, the main reference
-    portrait: str = ""                                            # head and shoulders, for close shots
+    front: str = ""                                               # full body; the main reference
+    side: str = ""
+    back: str = ""
+    portrait: str = ""                                            # head and shoulders, neutral
     expressions: dict[Emotion, str] = Field(default_factory=dict)
     version: int = 1                                              # +1 on every regenerate (new seed)
 
@@ -133,6 +134,7 @@ class Attempt(Model):
     draft: str = ""               # storyboard draft
     lineart: str = ""             # line art extracted from the draft
     final: str = ""
+    left_to_right: list[str] = Field(default_factory=list)        # who stands where (two people)
     clip_scores: dict[str, float] = Field(default_factory=dict)   # character name -> likeness
     seconds: float = 0.0
     notes: list[str] = Field(default_factory=list)
@@ -185,6 +187,7 @@ class Chapter(Model):
     number: int = 1
     title: str = ""
     story: str
+    cast_notes: dict[str, str] = Field(default_factory=dict)   # the author's wishes: name -> look
     max_pages: int = 2
     beat_sheet: BeatSheet | None = None
     pages: list[Page] = Field(default_factory=list)

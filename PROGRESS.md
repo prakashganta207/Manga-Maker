@@ -1,5 +1,27 @@
 # Progress
 
+## Stage 3: consistency (done)
+
+- **Done:** author's notes in the story file, Character designer with a contrast check, ten reference pictures per
+  character, IP-Adapter paths per shot, a path for two people, CLIP likeness score, regenerate and approve.
+- **Result:** both characters score above 0.80 in 4 of 4 panels, and both wide shots show the whole body:
+  [samples/stage3_consistency.png](samples/stage3_consistency.png). Reference sheets:
+  [samples/stage3_reference_sheets.png](samples/stage3_reference_sheets.png). Repeat with `python -m evals.consistency`.
+
+  | | extreme close-up | close-up | medium | wide |
+  |---|---|---|---|---|
+  | Aya (score as Kenji) | 0.90 (0.86) | 0.91 (0.83) | 0.90 (0.77) | 0.90 (0.79) |
+  | Kenji (score as Aya) | 0.87 (0.82) | 0.86 (0.78) | 0.92 (0.81) | 0.90 (0.79) |
+
+- **Read the score with care:** the *wrong* character also reaches 0.77-0.86, so "above 0.80" alone proves little. The gap
+  between the two numbers says more. An early version scored even higher (0.90-0.95) with worse panels, because it had
+  copied the reference picture, empty background included.
+- **Time:** about 3.2 minutes of reference pictures per character, about 50 s per panel with one person, about 80 s
+  with two.
+- **VRAM:** the image model with references peaks at 7.3 of 8.2 GB.
+- **Known issues:** details drift a little (the length of Aya's hair in close-ups, the tone of Kenji's jacket). Real
+  over-the-shoulder views are unreliable, so that shot now shows two people from the side.
+
 ## Stage 2: images (done)
 
 - **Done:** ComfyUI adapter (JSON templates + grafted parts), tag-based prompts, generation paths per shot type, the

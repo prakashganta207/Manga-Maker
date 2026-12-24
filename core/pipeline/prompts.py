@@ -28,7 +28,7 @@ SHOT_TAGS = {
     ShotType.medium: "upper body, medium shot",
     ShotType.wide: "full body, wide shot, shoes",
     ShotType.establishing: "very wide shot, scenery, full body, small figure, from afar",
-    ShotType.over_shoulder: "upper body, over shoulder shot, looking at another",
+    ShotType.over_shoulder: "upper body, from side, looking at another, eye contact",
 }
 ANGLE_TAGS = {
     Angle.eye_level: "", Angle.low: "from below", Angle.high: "from above",
@@ -106,25 +106,23 @@ def background_prompt(panel: Panel) -> str:
                 *panel.action_tags, glow, "detailed background", STYLE, QUALITY)
 
 
-def people_prompt(panel: Panel, characters: list[Character], *, regional: bool = False) -> str:
-    """A panel with people. With `regional`, the looks stay out: every person gets their own regional
-    prompt instead (see region_prompt)."""
-    close = panel.shot in CLOSE_SHOTS
-    looks = [] if regional else [look_tags(c, body=not close) for c in characters]
+def people_prompt(panel: Panel, characters: list[Character]) -> str:
+    """A panel with people. For two people the looks come in the same order as the count tags (men first):
+    the model then usually draws them in that order from left to right."""
+    close, pair = panel.shot in CLOSE_SHOTS, len(characters) > 1
+    drawn = sorted(characters, key=lambda c: c.sex != Sex.male)
+    looks = [look_tags(c, body=not close and not pair) for c in drawn]
     animals = [figure_tag(c) for c in characters if not c.is_human]
     place = FACE_BACKDROP[panel.emotion] if close else ", ".join(panel.background_tags)
     # In a far shot the face is a few pixels wide; expression tags there only pull the camera closer.
-    face = "" if panel.shot in FAR_SHOTS or regional else EMOTION_TAGS[panel.emotion]
-    return join(count_tags(characters), *animals, *looks, SHOT_TAGS[panel.shot], ANGLE_TAGS[panel.angle], face,
-                *panel.action_tags, place, STYLE, QUALITY)
+    face = "" if panel.shot in FAR_SHOTS else EMOTION_TAGS[panel.emotion]
+    return join(count_tags(characters), "side by side" if pair else "", *animals, *looks, SHOT_TAGS[panel.shot],
+                ANGLE_TAGS[panel.angle], face, *panel.action_tags, place, STYLE, QUALITY)
 
 
 def region_prompt(character: Character, panel: Panel) -> str:
+    """One person's own tags, used only on their side of a two-person panel."""
     face = "" if panel.shot in FAR_SHOTS else EMOTION_TAGS[panel.emotion]
-    if panel.shot == ShotType.over_shoulder:
-        # The first character is the one we look at; we see the other one from behind.
-        first = character.name == panel.characters[0]
-        face = f"facing viewer, {face}" if first else "from behind, back of head, facing away"
     return join(figure_tag(character), look_tags(character), face, STYLE)
 
 

@@ -26,6 +26,7 @@ class Reference:
     weight: float = 0.6
     region: Region | None = None     # only steer this part (two-character panels)
     prompt: str = ""                 # tags that apply only inside the region
+    begin: float = 0.0               # 0.2 = the prompt alone decides the first 20 percent of the drawing
 
 
 @dataclass(frozen=True)

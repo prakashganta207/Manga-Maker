@@ -75,7 +75,8 @@ class ComfyUI(ImagePort):
         masks = [self._upload(region_mask(request.width, request.height, r.region)) if r.region else ""
                  for r in request.references]
         if request.references:
-            wf.add_references(flow, [{"image": self._upload(r.image), "weight": r.weight, "mask": mask}
+            wf.add_references(flow, [{"image": self._upload(r.image), "weight": r.weight, "mask": mask,
+                                      "begin": r.begin}
                                      for r, mask in zip(request.references, masks, strict=True)])
             wf.add_regional_prompts(flow, [{"mask": mask, "prompt": r.prompt}
                                            for r, mask in zip(request.references, masks, strict=True)

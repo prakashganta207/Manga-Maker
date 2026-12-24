@@ -25,3 +25,4 @@ Thumbs.db
 # model weights never go in git
 *.safetensors
 *.onnx
+/models/

@@ -26,7 +26,7 @@ class Settings:
     checkpoint: str = "animagine-xl-3.1.safetensors"
 
     face_model: str = r"E:\manga-tools\models\anime_face_detection\face_detect_v1.4_s.onnx"
-    hf_home: str = r"E:\manga-tools\huggingface"
+    clip_model: str = str(ROOT / "models" / "clip_vit_b32_vision.onnx")
     output_dir: str = "output"
 
     def __repr__(self) -> str:                # never let a key reach a log or a traceback
