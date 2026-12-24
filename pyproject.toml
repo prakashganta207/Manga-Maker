@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manga-studio"
+version = "2.0.0"
+description = "Turns a short story into black-and-white manga pages, locally."
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.10", "httpx>=0.27", "pillow>=11", "numpy>=2"]
+
+[project.optional-dependencies]
+# Local AI helpers that run on the CPU: CLIP likeness score and the YOLO anime face detector.
+ai = ["torch", "transformers", "onnxruntime"]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+manga = "app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["core*", "adapters*", "render*", "app*", "worker*", "api*", "evals*"]
+
+[tool.setuptools.package-data]
+adapters = ["image/workflows/*.json"]
+render = ["fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["real: needs Ollama, ComfyUI or local AI models (skipped unless MANGA_REAL=1)"]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["reference"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]   # a fixed list, so a new ruff version cannot break CI
+ignore = ["B027"]   # release() on the ports is optional on purpose

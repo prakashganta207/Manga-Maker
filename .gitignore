@@ -1,0 +1,27 @@
+# secrets
+.env
+.env.local
+
+# python
+__pycache__/
+*.pyc
+/.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# generated manga projects (a run writes here); chosen results are copied to samples/
+/output/
+
+# node
+node_modules/
+.next/
+
+# os / editors
+.DS_Store
+Thumbs.db
+.vscode/
+
+# model weights never go in git
+*.safetensors
+*.onnx
