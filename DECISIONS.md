@@ -25,3 +25,21 @@ Choices made without asking, each the simplest reasonable option. Change any of 
    instead of "dialogue line" + "bubble".
 9. **Python 3.14**, the version ComfyUI and v1 already use here. CI tests on 3.13.
 10. **SQLite is only an index.** `project.json` is the truth, and the index is rebuilt from the folders.
+
+## Stage 1
+
+11. **The courier story is v1's chapter 2, word for word** (`stories/courier.txt`). It contains the key that switches off
+    every drone, the glowing river, Aya's anger and Kenji's answer, so it can produce all four target panels.
+12. **The program starts Ollama and ComfyUI itself** when they are not running, and stops only what it started. That is
+    what makes "one command" true.
+13. **Retries keep the best attempt**, not the last one, and raise the temperature a little each time so the model does
+    not repeat its mistake.
+14. **Repairs in code after the last try**: forgotten beats get a panel, too many panels are merged, empty character
+    lists are filled from the action, and panels about things lose their listed characters.
+15. **At most two characters per panel.** A third voice comes from off-panel.
+16. **Close shots show one face.** The other person speaks from off-panel. Two faces in a close-up is where v1 mixed up
+    hair and clothes.
+17. **An angry face at high intensity becomes the page's extreme close-up**, and views without people become fish-eye
+    when the moment matters. This is the target look, so it is a rule and not left to the model.
+18. **Captions that repeat the action are dropped** (more than half of the words are the same).
+19. **Cloud adapters are plain HTTP calls**, without vendor SDKs. They are optional and rarely used.
